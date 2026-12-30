@@ -71,6 +71,10 @@ async function publish(client, snapshot, runNumber) {
   await query("BEGIN");
   try {
     await query("SET LOCAL statement_timeout = '60s'");
+    // Serialize before reusing a snapshot that another run could prune.
+    await query(
+      "SELECT pg_advisory_xact_lock('code_index.snapshots'::regclass::oid::bigint)",
+    );
     const added = await query(
       "INSERT INTO code_index.snapshots(revision,repository) VALUES ($1,$2) ON CONFLICT DO NOTHING",
       [revision, repository],
@@ -92,8 +96,17 @@ async function publish(client, snapshot, runNumber) {
       revision,
       "Run number already belongs to another revision",
     );
+    const {
+      rows: [{ pruned }],
+    } = await query("SELECT code_index.prune_snapshots() AS pruned");
     await query("COMMIT");
-    return { revision, runNumber, inserted: !!added.rowCount, ...counts };
+    return {
+      revision,
+      runNumber,
+      inserted: !!added.rowCount,
+      ...counts,
+      pruned,
+    };
   } catch (err) {
     await query("ROLLBACK").catch(() => {});
     throw err;

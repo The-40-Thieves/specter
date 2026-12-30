@@ -432,9 +432,8 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Serve { host, port } => {
-            let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-                "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
-            });
+            let db_url = std::env::var("DATABASE_URL")
+                .context("DATABASE_URL must be set (see .env.example)")?;
             if let Ok(admin_url) = std::env::var("DATABASE_ADMIN_URL") {
                 let admin_db = specter_db::SpecterDb::connect(&admin_url, 2).await?;
                 admin_db.run_migrations().await?;

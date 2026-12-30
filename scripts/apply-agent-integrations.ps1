@@ -11,7 +11,7 @@ $repoRoot = (Split-Path -Parent $PSScriptRoot) -replace '\\', '/'
 $exe = "$repoRoot/target/release/specter.exe"
 $appsDir = "$repoRoot/apps/mcp-apps/dist"
 $skillsDir = "$repoRoot/skills"
-$dbUrl = 'postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter'
+$dbUrl = if ($env:DATABASE_URL) { $env:DATABASE_URL } else { '' }
 $ts = Get-Date -Format 'yyyyMMddHHmmss'
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -24,11 +24,10 @@ Write-Output "=== 1. CLI-MANAGED REGISTRATIONS ==="
 if (Get-Command claude -ErrorAction SilentlyContinue) {
   Write-Output "--- Claude Code CLI ---"
   & claude mcp remove specter -s user 2>$null | Out-Null
-  & claude mcp add specter -s user `
-    -e "DATABASE_URL=$dbUrl" `
-    -e "SPECTER_MCP_APPS_DIR=$appsDir" `
-    -e "SPECTER_PERSONAL_MODE=true" `
-    -- $exe mcp
+  $claudeArgs = @("mcp", "add", "specter", "-s", "user")
+  if ($dbUrl) { $claudeArgs += @("-e", "DATABASE_URL=$dbUrl") }
+  $claudeArgs += @("-e", "SPECTER_MCP_APPS_DIR=$appsDir", "-e", "SPECTER_SKILLS_DIR=$skillsDir", "-e", "SPECTER_PERSONAL_MODE=true", "--", $exe, "mcp")
+  & claude @claudeArgs
   Write-Output "claude exit=$LASTEXITCODE"
 }
 
@@ -38,11 +37,10 @@ if (Get-Command codex -ErrorAction SilentlyContinue) {
   Copy-Item "$env:USERPROFILE\.codex\config.toml" "$env:USERPROFILE\.codex\config.toml.bak-specter-$ts" -ErrorAction SilentlyContinue
   $env:TERM = 'xterm-256color'
   & codex mcp remove specter 2>$null | Out-Null
-  & codex mcp add specter `
-    --env "DATABASE_URL=$dbUrl" `
-    --env "SPECTER_MCP_APPS_DIR=$appsDir" `
-    --env "SPECTER_PERSONAL_MODE=true" `
-    -- $exe mcp
+  $codexArgs = @("mcp", "add", "specter")
+  if ($dbUrl) { $codexArgs += @("--env", "DATABASE_URL=$dbUrl") }
+  $codexArgs += @("--env", "SPECTER_MCP_APPS_DIR=$appsDir", "--env", "SPECTER_SKILLS_DIR=$skillsDir", "--env", "SPECTER_PERSONAL_MODE=true", "--", $exe, "mcp")
+  & codex @codexArgs
   Write-Output "codex exit=$LASTEXITCODE"
 }
 
@@ -51,18 +49,20 @@ if (Get-Command grok -ErrorAction SilentlyContinue) {
   Write-Output "--- Grok Build CLI / Desktop ---"
   Copy-Item "$env:USERPROFILE\.grok\config.toml" "$env:USERPROFILE\.grok\config.toml.bak-specter-$ts" -ErrorAction SilentlyContinue
   & grok mcp remove specter -s user 2>$null | Out-Null
-  & grok mcp add specter -s user `
-    -e "DATABASE_URL=$dbUrl" `
-    -e "SPECTER_MCP_APPS_DIR=$appsDir" `
-    -e "SPECTER_PERSONAL_MODE=true" `
-    -- $exe mcp
+  $grokArgs = @("mcp", "add", "specter", "-s", "user")
+  if ($dbUrl) { $grokArgs += @("-e", "DATABASE_URL=$dbUrl") }
+  $grokArgs += @("-e", "SPECTER_MCP_APPS_DIR=$appsDir", "-e", "SPECTER_SKILLS_DIR=$skillsDir", "-e", "SPECTER_PERSONAL_MODE=true", "--", $exe, "mcp")
+  & grok @grokArgs
   Write-Output "grok exit=$LASTEXITCODE"
 }
 
 # Hermes Agent CLI + Hermes Desktop
 if (Get-Command hermes -ErrorAction SilentlyContinue) {
   Write-Output "--- Hermes Agent CLI ---"
-  & hermes mcp add specter --command $exe --args mcp --env "DATABASE_URL=$dbUrl" "SPECTER_MCP_APPS_DIR=$appsDir" "SPECTER_PERSONAL_MODE=true" 2>&1 | Select-Object -First 10
+  $hermesEnv = @()
+  if ($dbUrl) { $hermesEnv += "DATABASE_URL=$dbUrl" }
+  $hermesEnv += @("SPECTER_MCP_APPS_DIR=$appsDir", "SPECTER_SKILLS_DIR=$skillsDir", "SPECTER_PERSONAL_MODE=true")
+  & hermes mcp add specter --command $exe --args mcp --env @hermesEnv 2>&1 | Select-Object -First 10
   Write-Output "hermes exit=$LASTEXITCODE"
 }
 
@@ -71,11 +71,10 @@ if (Get-Command gemini -ErrorAction SilentlyContinue) {
   Write-Output "--- Gemini CLI ---"
   Copy-Item "$env:USERPROFILE\.gemini\settings.json" "$env:USERPROFILE\.gemini\settings.json.bak-specter-$ts" -ErrorAction SilentlyContinue
   & gemini mcp remove specter -s user 2>$null | Out-Null
-  & gemini mcp add specter -s user `
-    -e "DATABASE_URL=$dbUrl" `
-    -e "SPECTER_MCP_APPS_DIR=$appsDir" `
-    -e "SPECTER_PERSONAL_MODE=true" `
-    $exe mcp
+  $geminiArgs = @("mcp", "add", "specter", "-s", "user")
+  if ($dbUrl) { $geminiArgs += @("-e", "DATABASE_URL=$dbUrl") }
+  $geminiArgs += @("-e", "SPECTER_MCP_APPS_DIR=$appsDir", "-e", "SPECTER_SKILLS_DIR=$skillsDir", "-e", "SPECTER_PERSONAL_MODE=true", $exe, "mcp")
+  & gemini @geminiArgs
   Write-Output "gemini exit=$LASTEXITCODE"
 }
 
@@ -88,13 +87,14 @@ ts = sys.argv[1]
 exe = sys.argv[2]
 apps_dir = sys.argv[3]
 skills_dir = sys.argv[4]
-db_url = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter"
+db_url = sys.argv[5] if len(sys.argv) > 5 else ""
 env_map = {
-    "DATABASE_URL": db_url,
     "SPECTER_MCP_APPS_DIR": apps_dir,
     "SPECTER_SKILLS_DIR": skills_dir,
     "SPECTER_PERSONAL_MODE": "true",
 }
+if db_url:
+    env_map["DATABASE_URL"] = db_url
 
 def backup(p: Path):
     if p.is_file():
@@ -157,14 +157,16 @@ def ensure_hermes_yaml(path_str: str):
     if re.search(r'(?m)^  specter:\s*$', raw):
         print(f"OK   hermes-desktop-yaml: specter already present")
         return
+    db_yaml = f'      DATABASE_URL: "{db_url}"\n' if db_url else ""
     block = (
         "  specter:\n"
         f"    command: \"{exe}\"\n"
         "    args:\n"
         "      - \"mcp\"\n"
         "    env:\n"
-        f"      DATABASE_URL: \"{db_url}\"\n"
+        f"{db_yaml}"
         f"      SPECTER_MCP_APPS_DIR: \"{apps_dir}\"\n"
+        f"      SPECTER_SKILLS_DIR: \"{skills_dir}\"\n"
         "      SPECTER_PERSONAL_MODE: \"true\"\n"
     )
     m = re.search(r'(?m)^mcp_servers:\s*$', raw)
@@ -186,13 +188,15 @@ def ensure_codex_toml(path_str: str):
     if "[mcp_servers.specter]" in raw:
         print("OK   codex-toml-check: [mcp_servers.specter] present")
         return
+    db_toml = f'DATABASE_URL = "{db_url}"\n' if db_url else ""
     block = (
         "\n[mcp_servers.specter]\n"
         f'command = "{exe}"\n'
         'args = ["mcp"]\n\n'
         "[mcp_servers.specter.env]\n"
-        f'DATABASE_URL = "{db_url}"\n'
+        f"{db_toml}"
         f'SPECTER_MCP_APPS_DIR = "{apps_dir}"\n'
+        f'SPECTER_SKILLS_DIR = "{skills_dir}"\n'
         'SPECTER_PERSONAL_MODE = "true"\n'
     )
     backup(p)
@@ -208,13 +212,15 @@ def ensure_grok_toml(path_str: str):
     if "[mcp_servers.specter]" in raw:
         print("OK   grok-toml-check: [mcp_servers.specter] present")
         return
+    db_toml = f'DATABASE_URL = "{db_url}"\n' if db_url else ""
     block = (
         "\n[mcp_servers.specter]\n"
         f'command = "{exe}"\n'
         'args = ["mcp"]\n\n'
         "[mcp_servers.specter.env]\n"
-        f'DATABASE_URL = "{db_url}"\n'
+        f"{db_toml}"
         f'SPECTER_MCP_APPS_DIR = "{apps_dir}"\n'
+        f'SPECTER_SKILLS_DIR = "{skills_dir}"\n'
         'SPECTER_PERSONAL_MODE = "true"\n'
     )
     backup(p)
@@ -241,4 +247,4 @@ ensure_grok_toml(os.path.join(home, ".grok", "config.toml"))
 
 $pyExe = Join-Path $env:USERPROFILE ".venv\Scripts\python.exe"
 if (-not (Test-Path $pyExe)) { $pyExe = "python" }
-$pyCode | & $pyExe - $ts $exe $appsDir $skillsDir
+$pyCode | & $pyExe - $ts $exe $appsDir $skillsDir $dbUrl

@@ -200,7 +200,7 @@ fn install_git_hook(path: &Path, content: &str, force: bool) -> Result<()> {
     {
         use std::os::unix::fs::PermissionsExt;
         let mut perms = std::fs::metadata(path)?.permissions();
-        perms.set_mode(0o755);
+        perms.set_mode(0o700);
         std::fs::set_permissions(path, perms)?;
     }
     println!("Installed git hook {}", path.display());

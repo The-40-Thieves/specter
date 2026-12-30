@@ -10,7 +10,11 @@ use serde_json::{Value, json};
 use specter_analyzer::discover_local_toolchain;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_DB_URL: &str = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter";
+fn resolved_db_url() -> Option<String> {
+    std::env::var("DATABASE_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+}
 
 pub(crate) fn resolved_exe() -> String {
     if let Ok(cur) = std::env::current_exe() {
@@ -150,6 +154,7 @@ fn merge_toml_server(
     exe: &str,
     apps_dir: &str,
     skills_dir: &str,
+    db_url: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
     let raw_owned = if path.is_file() {
@@ -169,8 +174,11 @@ fn merge_toml_server(
         );
         return Ok(());
     }
+    let db_line = db_url
+        .map(|u| format!("DATABASE_URL = \"{u}\"\n"))
+        .unwrap_or_default();
     let block = format!(
-        "\n[mcp_servers.specter]\ncommand = \"{exe}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\nDATABASE_URL = \"{DEFAULT_DB_URL}\"\nSPECTER_MCP_APPS_DIR = \"{apps_dir}\"\nSPECTER_SKILLS_DIR = \"{skills_dir}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
+        "\n[mcp_servers.specter]\ncommand = \"{exe}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\n{db_line}SPECTER_MCP_APPS_DIR = \"{apps_dir}\"\nSPECTER_SKILLS_DIR = \"{skills_dir}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
     );
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -186,6 +194,7 @@ fn merge_hermes_yaml(
     exe: &str,
     apps_dir: &str,
     skills_dir: &str,
+    db_url: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
     if !path.is_file() {
@@ -211,8 +220,11 @@ fn merge_hermes_yaml(
         );
         return Ok(());
     }
+    let db_line = db_url
+        .map(|u| format!("      DATABASE_URL: \"{u}\"\n"))
+        .unwrap_or_default();
     let block = format!(
-        "  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{apps_dir}\"\n      SPECTER_SKILLS_DIR: \"{skills_dir}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+        "  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"\n    env:\n{db_line}      SPECTER_MCP_APPS_DIR: \"{apps_dir}\"\n      SPECTER_SKILLS_DIR: \"{skills_dir}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
     );
     let mut updated = String::new();
     let mut inserted = false;
@@ -244,6 +256,7 @@ fn write_continue_yaml(
     exe: &str,
     apps_dir: &str,
     skills_dir: &str,
+    db_url: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
     if path.is_file() {
@@ -269,8 +282,11 @@ fn write_continue_yaml(
         std::fs::create_dir_all(parent)?;
     }
     backup_file(path)?;
+    let db_line = db_url
+        .map(|u| format!("      DATABASE_URL: \"{u}\"\n"))
+        .unwrap_or_default();
     let content = format!(
-        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{apps_dir}\"\n      SPECTER_SKILLS_DIR: \"{skills_dir}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp\n    env:\n{db_line}      SPECTER_MCP_APPS_DIR: \"{apps_dir}\"\n      SPECTER_SKILLS_DIR: \"{skills_dir}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
     );
     std::fs::write(path, content)?;
     println!("Updated {} (Continue schema v1 mcpServers)", path.display());
@@ -288,17 +304,22 @@ pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
     let exe = resolved_exe();
     let apps_dir = resolved_apps_dir();
     let skills_dir = resolved_skills_dir();
+    let db_url = resolved_db_url();
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_default();
     let appdata = std::env::var("APPDATA").unwrap_or_default();
     let localapp = std::env::var("LOCALAPPDATA").unwrap_or_default();
-    let env_obj = json!({
-        "DATABASE_URL": DEFAULT_DB_URL,
+    let mut env_obj = json!({
         "SPECTER_MCP_APPS_DIR": apps_dir,
         "SPECTER_SKILLS_DIR": skills_dir,
         "SPECTER_PERSONAL_MODE": "true"
     });
+    if let Some(ref u) = db_url
+        && let Some(map) = env_obj.as_object_mut()
+    {
+        map.insert("DATABASE_URL".into(), json!(u));
+    }
     let std_entry = json!({ "command": exe, "args": ["mcp"], "env": env_obj });
     let vscode_entry = json!({ "type": "stdio", "command": exe, "args": ["mcp"], "env": env_obj });
     let opencode_entry = json!({
@@ -402,21 +423,42 @@ pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
         if !should_apply(client, name) {
             continue;
         }
-        if let Err(e) = merge_toml_server(&path, &exe, &apps_dir, &skills_dir, dry_run) {
+        if let Err(e) = merge_toml_server(
+            &path,
+            &exe,
+            &apps_dir,
+            &skills_dir,
+            db_url.as_deref(),
+            dry_run,
+        ) {
             eprintln!("WARN skipped {name}: {e}");
         }
     }
 
     if should_apply(client, "hermes") {
         let hermes_path = PathBuf::from(format!(r"{localapp}\Hermes\config.yaml"));
-        if let Err(e) = merge_hermes_yaml(&hermes_path, &exe, &apps_dir, &skills_dir, dry_run) {
+        if let Err(e) = merge_hermes_yaml(
+            &hermes_path,
+            &exe,
+            &apps_dir,
+            &skills_dir,
+            db_url.as_deref(),
+            dry_run,
+        ) {
             eprintln!("WARN skipped hermes: {e}");
         }
     }
 
     if should_apply(client, "continue") {
         let continue_path = PathBuf::from(format!(r"{home}\.continue\mcpServers\specter.yaml"));
-        if let Err(e) = write_continue_yaml(&continue_path, &exe, &apps_dir, &skills_dir, dry_run) {
+        if let Err(e) = write_continue_yaml(
+            &continue_path,
+            &exe,
+            &apps_dir,
+            &skills_dir,
+            db_url.as_deref(),
+            dry_run,
+        ) {
             eprintln!("WARN skipped continue: {e}");
         }
     }

@@ -1,6 +1,5 @@
 # Rust
 /target
-Cargo.lock
 
 # Node / Next / Vite
 node_modules/

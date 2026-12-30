@@ -23,16 +23,20 @@ $pluginJson = @{
 } | ConvertTo-Json -Depth 4
 [System.IO.File]::WriteAllText((Join-Path $pluginDir "plugin.json"), $pluginJson, $utf8NoBom)
 
+$envMap = @{
+  SPECTER_MCP_APPS_DIR = $appsPath
+  SPECTER_SKILLS_DIR = $skillsPath
+}
+if ($env:DATABASE_URL) {
+  $envMap.DATABASE_URL = $env:DATABASE_URL
+}
+
 $mcpConfigJson = @{
   mcpServers = @{
     specter = @{
       command = $binPath
       args = @("mcp")
-      env = @{
-        SPECTER_MCP_APPS_DIR = $appsPath
-        SPECTER_SKILLS_DIR = $skillsPath
-        DATABASE_URL = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter"
-      }
+      env = $envMap
     }
   }
 } | ConvertTo-Json -Depth 5

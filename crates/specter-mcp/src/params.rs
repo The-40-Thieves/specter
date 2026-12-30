@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 pub struct ScanRepoParams {
     pub path: String,
     pub project_id: Option<String>,
+    /// When true and the client declares `io.modelcontextprotocol/tasks`, execute asynchronously as a SEP-2663 task.
+    #[serde(default)]
+    pub async_task: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

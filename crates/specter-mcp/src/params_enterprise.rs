@@ -16,6 +16,9 @@ pub struct DiscoverToolsParams {}
 pub struct RunSecurityToolsParams {
     pub path: Option<String>,
     pub tools: Option<Vec<String>>,
+    /// When true and the client declares `io.modelcontextprotocol/tasks`, execute asynchronously as a SEP-2663 task.
+    #[serde(default)]
+    pub async_task: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -52,6 +55,9 @@ pub struct RunCodingAgentParams {
     pub auto_commit: Option<bool>,
     pub auto_pr: Option<bool>,
     pub acp_command: Option<String>,
+    /// When true and the client declares `io.modelcontextprotocol/tasks`, execute asynchronously as a SEP-2663 task.
+    #[serde(default)]
+    pub async_task: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -9,13 +9,14 @@ use rmcp::{
     ErrorData as McpError, RoleServer,
     handler::server::ServerHandler,
     model::{
-        ContentBlock, ExtensionCapabilities, GetPromptRequestParams, GetPromptResponse,
-        GetPromptResult, GetSkillRequestParams, GetSkillResult, JsonObject, ListPromptsResult,
-        ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult, PaginatedRequestParams,
-        Prompt, PromptArgument, PromptMessage, ReadResourceDirectoryRequestParams,
-        ReadResourceDirectoryResult, ReadResourceRequestParams, ReadResourceResponse,
-        ReadResourceResult, Resource, ResourceContents, ResourceTemplate, Role, ServerCapabilities,
-        ServerConfig,
+        CancelTaskParams, ContentBlock, ExtensionCapabilities, GetPromptRequestParams,
+        GetPromptResponse, GetPromptResult, GetSkillRequestParams, GetSkillResult, GetTaskParams,
+        GetTaskResult, JsonObject, ListPromptsResult, ListResourceTemplatesResult,
+        ListResourcesResult, ListSkillsResult, PaginatedRequestParams, Prompt, PromptArgument,
+        PromptMessage, ReadResourceDirectoryRequestParams, ReadResourceDirectoryResult,
+        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
+        ResourceContents, ResourceTemplate, Role, ServerCapabilities, ServerConfig,
+        UpdateTaskParams,
     },
     service::RequestContext,
     tool_handler,
@@ -34,6 +35,7 @@ impl ServerHandler for SpecterMcpServer {
             .enable_resources()
             .enable_prompts()
             .enable_skills_with_directory_read()
+            .enable_tasks()
             .build();
         let mut ui_settings = JsonObject::new();
         ui_settings.insert("mimeTypes".into(), json!([MCP_APP_MIME]));
@@ -111,6 +113,31 @@ impl ServerHandler for SpecterMcpServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceDirectoryResult, McpError> {
         self.skills.read_resource_directory(&request.uri)
+    }
+
+    async fn get_task(
+        &self,
+        request: GetTaskParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetTaskResult, McpError> {
+        self.tasks.get_task(&request.task_id)
+    }
+
+    async fn update_task(
+        &self,
+        request: UpdateTaskParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), McpError> {
+        self.tasks
+            .update_task(&request.task_id, request.input_responses)
+    }
+
+    async fn cancel_task(
+        &self,
+        request: CancelTaskParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), McpError> {
+        self.tasks.cancel_task(&request.task_id)
     }
 
     async fn read_resource(
@@ -286,6 +313,10 @@ mod tests {
                 .as_ref()
                 .is_some_and(|ext| ext.contains_key(UI_EXTENSION_ID)),
             "must advertise io.modelcontextprotocol/ui extension"
+        );
+        assert!(
+            info.capabilities.supports_tasks(),
+            "must advertise SEP-2663 io.modelcontextprotocol/tasks extension"
         );
     }
 }

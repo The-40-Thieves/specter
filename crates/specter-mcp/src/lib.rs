@@ -3,6 +3,7 @@
 //! Exposes Specter's governed software factory over **stdio** (`specter mcp`) and
 //! **Streamable HTTP** (mounted at `/mcp` inside `specter-server`), including
 //! **SEP-2640 Skills over MCP** (`io.modelcontextprotocol/skills`),
+//! **SEP-2663 Tasks** (`io.modelcontextprotocol/tasks`),
 //! **SEP-1865 `ui://` MCP Apps**, Antigravity side-pane/sidebar entrypoints,
 //! `specter://` project resources, and workflow prompts.
 
@@ -10,6 +11,7 @@ mod handler;
 pub mod params;
 pub mod params_enterprise;
 pub mod skills;
+pub mod tasks;
 mod tools_enterprise;
 mod tools_impl;
 
@@ -28,9 +30,10 @@ use params::{
     score_inline_meta, score_pane_meta, skills_pane_meta,
 };
 use rmcp::{
-    ErrorData as McpError, ServiceExt,
+    ErrorData as McpError, RoleServer, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::CallToolResult,
+    model::{CallToolResponse, CallToolResult, ClientCapabilities, ContentBlock},
+    service::RequestContext,
     tool, tool_router,
     transport::{
         stdio,
@@ -119,6 +122,7 @@ impl SpecterMcpState {
 pub struct SpecterMcpServer {
     pub(crate) state: Arc<SpecterMcpState>,
     pub(crate) skills: Arc<skills::SpecterSkillStore>,
+    pub(crate) tasks: Arc<tasks::SpecterTaskStore>,
     #[allow(dead_code)]
     pub(crate) tool_router: ToolRouter<Self>,
 }
@@ -128,6 +132,7 @@ impl std::fmt::Debug for SpecterMcpServer {
         f.debug_struct("SpecterMcpServer")
             .field("state", &self.state)
             .field("skills", &self.skills.source_label())
+            .field("tasks", &self.tasks)
             .finish()
     }
 }
@@ -135,10 +140,39 @@ impl std::fmt::Debug for SpecterMcpServer {
 impl SpecterMcpServer {
     #[must_use]
     pub fn new(state: SpecterMcpState) -> Self {
+        Self::new_with_shared(
+            state,
+            Arc::new(skills::SpecterSkillStore::load_default()),
+            Arc::new(tasks::SpecterTaskStore::new()),
+        )
+    }
+
+    #[must_use]
+    pub fn new_with_shared(
+        state: SpecterMcpState,
+        skills: Arc<skills::SpecterSkillStore>,
+        tasks: Arc<tasks::SpecterTaskStore>,
+    ) -> Self {
         Self {
             state: Arc::new(state),
-            skills: Arc::new(skills::SpecterSkillStore::load_default()),
+            skills,
+            tasks,
             tool_router: Self::tool_router(),
+        }
+    }
+
+    pub(crate) fn ensure_client_tasks_cap(
+        context: &RequestContext<RoleServer>,
+    ) -> Result<(), McpError> {
+        let supported = context
+            .client_capabilities()
+            .is_some_and(|caps| caps.supports_tasks());
+        if supported {
+            Ok(())
+        } else {
+            Err(McpError::missing_required_client_capability(
+                ClientCapabilities::builder().enable_tasks().build(),
+            ))
         }
     }
 
@@ -196,14 +230,23 @@ impl SpecterMcpServer {
     }
 
     #[tool(
-        description = "Run deterministic multi-language tree-sitter SpecterScore (0-100) health & security analysis on a repository.",
+        description = "Run deterministic multi-language tree-sitter SpecterScore (0-100) health & security analysis on a repository (supports SEP-2663 async_task).",
         meta = score_inline_meta()
     )]
     async fn specter_scan_repo(
         &self,
         Parameters(p): Parameters<ScanRepoParams>,
-    ) -> Result<CallToolResult, McpError> {
-        self.handle_scan_repo(p).await
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        if p.async_task == Some(true) {
+            Self::ensure_client_tasks_cap(&context)?;
+            let srv = self.clone();
+            let created = self
+                .tasks
+                .spawn_tool_task("specter_scan_repo", async move { srv.handle_scan_repo(p).await });
+            return Ok(CallToolResponse::Task(created));
+        }
+        Ok(CallToolResponse::Complete(self.handle_scan_repo(p).await?))
     }
 
     #[tool(description = "Evaluate a JSON spec or scan payload against embedded Regorus (OPA Rego v1) policy packs.")]
@@ -336,9 +379,25 @@ impl SpecterMcpServer {
         self.handle_discover_tools().await
     }
 
-    #[tool(description = "Run installed local security scanners (trivy, gitleaks, osv-scanner, bandit, cargo-audit) and normalize findings.")]
-    async fn specter_run_security_tools(&self, Parameters(p): Parameters<RunSecurityToolsParams>) -> String {
-        self.handle_run_security_tools(p).await
+    #[tool(description = "Run installed local security scanners (trivy, gitleaks, osv-scanner, bandit, cargo-audit) and normalize findings (supports SEP-2663 async_task).")]
+    async fn specter_run_security_tools(
+        &self,
+        Parameters(p): Parameters<RunSecurityToolsParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        if p.async_task == Some(true) {
+            Self::ensure_client_tasks_cap(&context)?;
+            let srv = self.clone();
+            let created = self.tasks.spawn_tool_task("specter_run_security_tools", async move {
+                let text = srv.handle_run_security_tools(p).await;
+                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+            });
+            return Ok(CallToolResponse::Task(created));
+        }
+        let text = self.handle_run_security_tools(p).await;
+        Ok(CallToolResponse::Complete(CallToolResult::success(vec![
+            ContentBlock::text(text),
+        ])))
     }
 
     #[tool(description = "Run the 4-persona Review Board plus Design-Time Security Agent on a pipeline artifact JSON.")]
@@ -356,9 +415,25 @@ impl SpecterMcpServer {
         self.handle_work_order(p).await
     }
 
-    #[tool(description = "Preview or execute a governed Work Order via claude, codex, grok, hermes, or mock coding agent.")]
-    async fn specter_run_coding_agent(&self, Parameters(p): Parameters<RunCodingAgentParams>) -> String {
-        self.handle_run_coding_agent(p).await
+    #[tool(description = "Preview or execute a governed Work Order via claude, codex, grok, hermes, gemini, or mock coding agent (supports SEP-2663 async_task).")]
+    async fn specter_run_coding_agent(
+        &self,
+        Parameters(p): Parameters<RunCodingAgentParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        if p.async_task == Some(true) {
+            Self::ensure_client_tasks_cap(&context)?;
+            let srv = self.clone();
+            let created = self.tasks.spawn_tool_task("specter_run_coding_agent", async move {
+                let text = srv.handle_run_coding_agent(p).await;
+                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+            });
+            return Ok(CallToolResponse::Task(created));
+        }
+        let text = self.handle_run_coding_agent(p).await;
+        Ok(CallToolResponse::Complete(CallToolResult::success(vec![
+            ContentBlock::text(text),
+        ])))
     }
 
     #[tool(description = "List or register services in the Specter Services Hub / Cloud Blueprint catalog.")]
@@ -404,14 +479,25 @@ impl SpecterMcpServer {
 }
 
 /// Build an Axum/Tower-compatible Streamable HTTP MCP service mounted at `/mcp`.
+/// Shares `skills` and `tasks` stores across all stateless `2026-07-28` HTTP requests.
 #[must_use]
 pub fn build_streamable_http_service(
     state: SpecterMcpState,
 ) -> StreamableHttpService<SpecterMcpServer, LocalSessionManager> {
+    let skills = Arc::new(skills::SpecterSkillStore::load_default());
+    let tasks = Arc::new(tasks::SpecterTaskStore::new());
+    let mut cfg = StreamableHttpServerConfig::default();
+    cfg.json_response = true;
     StreamableHttpService::new(
-        move || Ok(SpecterMcpServer::new(state.clone())),
+        move || {
+            Ok(SpecterMcpServer::new_with_shared(
+                state.clone(),
+                Arc::clone(&skills),
+                Arc::clone(&tasks),
+            ))
+        },
         Arc::new(LocalSessionManager::default()),
-        StreamableHttpServerConfig::default(),
+        cfg,
     )
 }
 

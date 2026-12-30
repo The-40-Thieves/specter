@@ -38,7 +38,9 @@ jobs:
           APP_PW="$(openssl rand -hex 16)"
           echo "::add-mask::${APP_PW}"
           psql "postgres://specter_admin@127.0.0.1:5439/specter" -f db/init/00_roles.sql
-          psql "postgres://specter_admin@127.0.0.1:5439/specter" -v app_pw="$APP_PW" -c "ALTER ROLE specter_app WITH PASSWORD :'app_pw';"
+          psql "postgres://specter_admin@127.0.0.1:5439/specter" -v app_pw="$APP_PW" <<'SQL'
+          ALTER ROLE specter_app WITH PASSWORD :'app_pw';
+          SQL
           {
             echo "DATABASE_ADMIN_URL=postgres://specter_admin@127.0.0.1:5439/specter"
             echo "DATABASE_URL=postgres://specter_app:${APP_PW}@127.0.0.1:5439/specter"

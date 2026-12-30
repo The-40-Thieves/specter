@@ -5,6 +5,22 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { Client } = require("pg");
 const { publish } = require("./publish.cjs");
+const { rustConstantFallback } = require("./rust-constants.cjs");
+
+test("missing Rust constants are recovered without duplicates", () => {
+  const lookup = rustConstantFallback([
+    { path: "mod.rs", line_no: 9, kind: "constant", scope: "Stage" },
+  ]);
+  const line = "    pub const ALL_CANONICAL: [Stage; 7] = [";
+  assert.equal(lookup("mod.rs", 9, line), undefined);
+  assert.equal(lookup("other.rs", 9, line), "ALL_CANONICAL");
+  assert.equal(
+    lookup("mod.rs", 1, "pub(crate) const LIMIT: usize = 3;"),
+    "LIMIT",
+  );
+  assert.equal(lookup("mod.rs", 2, "const fn limit() {}"), undefined);
+  assert.equal(lookup("mod.rs", 3, "// const LIMIT: u16 = 2;"), undefined);
+});
 
 function fixture(letter) {
   const path = "example.ts",

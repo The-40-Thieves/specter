@@ -1,5 +1,6 @@
 // Build from committed blobs. This step does not have access to database credentials.
 const { execFileSync } = require("node:child_process");
+const { rustConstantFallback } = require("./rust-constants.cjs");
 const { readFileSync, writeFileSync } = require("node:fs");
 const assert = require("node:assert/strict");
 const path = require("node:path").posix;
@@ -114,6 +115,7 @@ function tag(file, name, kind, line_no, scope = "") {
   const record = { path: file, name, kind, line_no, scope };
   symbols.set(JSON.stringify(record), record);
 }
+
 function link(src, dst, relation, line_no) {
   if (src === dst || !files.has(dst)) return;
   const record = { src, dst, relation, line_no };
@@ -140,6 +142,7 @@ for (const row of rustTags.trim().split("\n")) {
   assert.ok(files.has(file));
   tag(file, t.name, t.kind, t.line, t.scope);
 }
+const missingConstant = rustConstantFallback(symbols.values());
 
 const ts = require(require.resolve("typescript", { paths: [process.cwd()] }));
 function web(file) {
@@ -197,6 +200,8 @@ for (const file of entries) {
   file.content.split("\n").forEach((line, index) => {
     const num = index + 1;
     if (file.language === "Rust") {
+      const constant = missingConstant(src, num, line);
+      if (constant) tag(src, constant, "constant", num);
       const mod = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+);/);
       if (mod) {
         const base = /\/(mod|main|lib)\.rs$/.test(src) ? dir : src.slice(0, -3);

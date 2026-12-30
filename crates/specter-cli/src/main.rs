@@ -109,6 +109,11 @@ enum Commands {
         #[command(subcommand)]
         action: IntegrateAction,
     },
+    /// Probe a running Specter HTTP health endpoint (exits 0 on HTTP 2xx, 1 otherwise).
+    Healthcheck {
+        #[arg(long, env = "SPECTER_HEALTH_URL", default_value = "http://127.0.0.1:8080/api/v1/health")]
+        url: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -338,10 +343,18 @@ async fn main() -> Result<()> {
                 Ed25519Signer::generate("specter-ephemeral-v1")?
             };
             let llm = specter_llm::LlmRouter::new(specter_llm::LlmConfig::from_env())?;
+            let vault = match std::env::var("SPECTER_VAULT_MASTER_KEY_HEX") {
+                Ok(hex) => specter_core::TenantVault::from_master_hex(&hex)?,
+                Err(_) => {
+                    tracing::warn!("SPECTER_VAULT_MASTER_KEY_HEX unset; using ephemeral vault key");
+                    specter_core::TenantVault::generate_ephemeral()?
+                }
+            };
             let state = AppState {
                 db,
                 auth: AuthConfig::from_env(),
                 signer: Arc::new(signer),
+                vault,
                 llm,
                 neon: specter_db::neon::NeonBranchClient::from_env(),
                 github_webhook_secret: std::env::var("GITHUB_WEBHOOK_SECRET").ok(),
@@ -386,6 +399,22 @@ async fn main() -> Result<()> {
         }
         Commands::Integrate { action: IntegrateAction::Apply { client, dry_run } } => {
             integrate::cmd_integrate_apply(client.as_deref(), dry_run)?;
+        }
+        Commands::Healthcheck { url } => {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(4))
+                .build()?;
+            match client.get(&url).send().await {
+                Ok(resp) if resp.status().is_success() => {}
+                Ok(resp) => {
+                    eprintln!("healthcheck failed: HTTP {} from {url}", resp.status());
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("healthcheck failed: {e}");
+                    std::process::exit(1);
+                }
+            }
         }
     }
     Ok(())

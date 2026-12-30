@@ -6,10 +6,11 @@
 use ignore::WalkBuilder;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use specter_core::exec::{find_cli, run_command_with_timeout};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
-use std::process::Command;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphNode {
@@ -361,17 +362,22 @@ fn detect_clones(files: &BTreeMap<String, String>) -> Vec<GraphEdge> {
 }
 
 fn detect_git_co_changes(repo: &Path) -> Vec<GraphEdge> {
-    let Ok(output) = Command::new("git")
-        .args(["log", "-n", "60", "--name-only", "--pretty=format:---"])
-        .current_dir(repo)
-        .output()
-    else {
+    let Some(git_exe) = find_cli("git") else {
         return Vec::new();
     };
-    if !output.status.success() {
+    let Ok(output) = run_command_with_timeout(
+        &git_exe,
+        &["log", "-n", "60", "--name-only", "--pretty=format:---"],
+        repo,
+        &[],
+        Duration::from_secs(15),
+    ) else {
+        return Vec::new();
+    };
+    if !output.success {
         return Vec::new();
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = &output.stdout;
     let mut pairs: HashMap<(String, String), usize> = HashMap::new();
     for block in text.split("---") {
         let mut commit_files: Vec<String> = block
@@ -406,14 +412,20 @@ fn detect_git_co_changes(repo: &Path) -> Vec<GraphEdge> {
 
 /// Returns git changed files against `base_ref` (read-only).
 pub fn semantic_diff(repo: &Path, base_ref: &str) -> Vec<SemanticDiffEntry> {
-    let Ok(output) = Command::new("git")
-        .args(["diff", "--name-status", base_ref])
-        .current_dir(repo)
-        .output()
-    else {
+    let Some(git_exe) = find_cli("git") else {
         return Vec::new();
     };
-    String::from_utf8_lossy(&output.stdout)
+    let Ok(output) = run_command_with_timeout(
+        &git_exe,
+        &["diff", "--name-status", base_ref],
+        repo,
+        &[],
+        Duration::from_secs(15),
+    ) else {
+        return Vec::new();
+    };
+    output
+        .stdout
         .lines()
         .filter_map(|line| {
             let mut parts = line.split_whitespace();

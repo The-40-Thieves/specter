@@ -14,7 +14,7 @@ mod tools_impl;
 use params_enterprise::{
     CodeGraphParams, VeilScanParams, DiscoverToolsParams, RoadmapToolParams,
     RunCodingAgentParams, ReviewBoardParams, RunSecurityToolsParams, ServiceHubParams,
-    TemplatesFrameworksParams, WorkOrderToolParams,
+    SyncConnectorParams, TemplatesFrameworksParams, WorkOrderToolParams,
 };
 
 use params::{
@@ -349,6 +349,11 @@ impl SpecterMcpServer {
     #[tool(description = "List or create Product Roadmaps in Specter.")]
     async fn specter_roadmap(&self, Parameters(p): Parameters<RoadmapToolParams>) -> String {
         self.handle_roadmap(p).await
+    }
+
+    #[tool(description = "Sync Jira issue, GitLab repository, or Slack notification (dry-run when provider token is unset).")]
+    async fn specter_sync_connector(&self, Parameters(p): Parameters<SyncConnectorParams>) -> String {
+        self.handle_sync_connector(p).await
     }
 }
 

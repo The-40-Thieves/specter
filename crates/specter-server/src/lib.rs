@@ -14,7 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
-use specter_core::{Ed25519Signer, Role, TenantContext, domain::PERSONAL_ORG_ID};
+use specter_core::{Ed25519Signer, Role, TenantContext, TenantVault, domain::PERSONAL_ORG_ID};
 use specter_db::{SpecterDb, neon::NeonBranchClient};
 use specter_llm::LlmRouter;
 use specter_mcp::{SpecterMcpState, build_streamable_http_service};
@@ -28,6 +28,7 @@ pub struct AppState {
     pub db: SpecterDb,
     pub auth: AuthConfig,
     pub signer: Arc<Ed25519Signer>,
+    pub vault: TenantVault,
     pub llm: LlmRouter,
     pub neon: Option<NeonBranchClient>,
     pub github_webhook_secret: Option<String>,

@@ -3,13 +3,18 @@
 //!
 //! Defaults to `dry_run = true` so callers inspect the exact branch name, governed
 //! prompt, CLI argv preview, and `[WO-XXX]` commit template before executing live.
+//! Resolves full CLI paths via `specter_core::exec::find_cli`, wraps Windows
+//! `.cmd`/`.bat`/`.ps1` shims safely, enforces a bounded timeout, and overrides
+//! `TERM=xterm-256color` for `codex` so Codex CLI does not abort on `TERM=dumb`.
 
 use serde::{Deserialize, Serialize};
+use specter_core::exec::{find_cli, run_command_with_timeout};
 use specter_core::veil::{VeilMode, veil_process};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 180;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodingAgentRequest {
@@ -24,7 +29,7 @@ pub struct CodingAgentRequest {
 pub struct CodingAgentResult {
     pub runner: String,
     pub story_code: String,
-    pub status: String, // dry_run | succeeded | failed | not_installed
+    pub status: String, // dry_run | succeeded | failed | timeout | not_installed
     pub branch_name: String,
     pub commit_template: String,
     pub command_preview: Vec<String>,
@@ -80,6 +85,23 @@ fn build_argv(runner: &str, governed_prompt: &str) -> (&'static str, Vec<String>
     }
 }
 
+fn env_overrides_for(bin: &str) -> Vec<(&'static str, &'static str)> {
+    if bin == "codex" {
+        vec![("TERM", "xterm-256color")]
+    } else {
+        Vec::new()
+    }
+}
+
+fn configured_timeout() -> Duration {
+    let secs = std::env::var("SPECTER_AGENT_TIMEOUT_SECS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&s| s > 0)
+        .unwrap_or(DEFAULT_AGENT_TIMEOUT_SECS);
+    Duration::from_secs(secs)
+}
+
 /// Dispatch a governed Work Order task to the selected coding-agent harness.
 #[must_use]
 pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
@@ -113,29 +135,48 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
         };
     }
 
+    let Some(exe) = find_cli(bin) else {
+        return CodingAgentResult {
+            runner: bin.to_string(),
+            story_code: safe_story,
+            status: "not_installed".into(),
+            branch_name,
+            commit_template,
+            command_preview,
+            stdout_excerpt: String::new(),
+            stderr_excerpt: format!("CLI '{bin}' not found in PATH or known install directories"),
+            duration_ms: start.elapsed().as_millis() as u64,
+        };
+    };
+
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let envs = env_overrides_for(bin);
+    let timeout = configured_timeout();
     let cwd = Path::new(&req.repo_path);
-    match Command::new(bin)
-        .args(&args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .output()
-    {
-        Ok(out) => {
-            let stdout_raw = String::from_utf8_lossy(&out.stdout);
-            let stderr_raw = String::from_utf8_lossy(&out.stderr);
-            let ok = out.status.success();
-            CodingAgentResult {
-                runner: bin.to_string(),
-                story_code: safe_story,
-                status: if ok { "succeeded" } else { "failed" }.into(),
-                branch_name,
-                commit_template,
-                command_preview,
-                stdout_excerpt: stdout_raw.chars().take(1200).collect(),
-                stderr_excerpt: stderr_raw.chars().take(600).collect(),
-                duration_ms: start.elapsed().as_millis() as u64,
-            }
-        }
+
+    match run_command_with_timeout(&exe, &arg_refs, cwd, &envs, timeout) {
+        Ok(out) if out.timed_out => CodingAgentResult {
+            runner: bin.to_string(),
+            story_code: safe_story,
+            status: "timeout".into(),
+            branch_name,
+            commit_template,
+            command_preview,
+            stdout_excerpt: out.stdout.chars().take(1200).collect(),
+            stderr_excerpt: format!("coding agent exceeded {}s timeout", timeout.as_secs()),
+            duration_ms: start.elapsed().as_millis() as u64,
+        },
+        Ok(out) => CodingAgentResult {
+            runner: bin.to_string(),
+            story_code: safe_story,
+            status: if out.success { "succeeded" } else { "failed" }.into(),
+            branch_name,
+            commit_template,
+            command_preview,
+            stdout_excerpt: out.stdout.chars().take(1200).collect(),
+            stderr_excerpt: out.stderr.chars().take(600).collect(),
+            duration_ms: start.elapsed().as_millis() as u64,
+        },
         Err(e) => CodingAgentResult {
             runner: bin.to_string(),
             story_code: safe_story,
@@ -165,5 +206,35 @@ mod tests {
         assert_eq!(layers[0], vec!["WO-001"]);
         assert_eq!(layers[1], vec!["WO-002"]);
         assert_eq!(layers[2], vec!["WO-003"]);
+    }
+
+    #[test]
+    fn build_argv_and_codex_term_override() {
+        let (b1, a1) = build_argv("codex", "ship it");
+        assert_eq!(b1, "codex");
+        assert_eq!(a1[0], "exec");
+        assert_eq!(env_overrides_for("codex"), vec![("TERM", "xterm-256color")]);
+
+        let (b2, a2) = build_argv("hermes", "ship it");
+        assert_eq!(b2, "hermes");
+        assert_eq!(a2[0], "-z");
+
+        let (b3, a3) = build_argv("grok", "ship it");
+        assert_eq!(b3, "grok");
+        assert_eq!(a3[0], "--no-auto-update");
+    }
+
+    #[test]
+    fn dry_run_returns_preview() {
+        let res = run_work_order_agent(&CodingAgentRequest {
+            runner: "codex".into(),
+            story_code: "wo-042".into(),
+            prompt: "Add health check".into(),
+            repo_path: ".".into(),
+            dry_run: true,
+        });
+        assert_eq!(res.status, "dry_run");
+        assert_eq!(res.story_code, "WO-042");
+        assert_eq!(res.branch_name, "specter/wo-wo-042");
     }
 }

@@ -204,7 +204,9 @@ pub(crate) async fn create_kb(
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
     let ds = veil_process(&req.content_md, VeilMode::Reversible);
-    let _ = state.db.append_veil_log(&ctx, "kb_ingest", ds.action.as_str(), &ds.input_sha256, &ds.output_sha256, &ds.counts.to_json()).await;
+    if let Err(e) = state.db.append_veil_log(&ctx, "kb_ingest", ds.action.as_str(), &ds.input_sha256, &ds.output_sha256, &ds.counts.to_json()).await {
+        tracing::warn!(error = %e, "failed to record veil log for kb_ingest");
+    }
     let doc = state.db.create_kb_document(&ctx, &NewKbDoc {
         team_id: None,
         title: &req.title,
@@ -364,14 +366,16 @@ pub(crate) async fn inspect_veil(
     let ctx = auth_ctx(&headers, &state).await?;
     let mode = VeilMode::parse(req.mode.as_deref().unwrap_or("reversible"));
     let res = veil_process(&req.text, mode);
-    let _ = state.db.append_veil_log(
+    if let Err(e) = state.db.append_veil_log(
         &ctx,
         req.surface.as_deref().unwrap_or("api_inspect"),
         res.action.as_str(),
         &res.input_sha256,
         &res.output_sha256,
         &res.counts.to_json(),
-    ).await;
+    ).await {
+        tracing::warn!(error = %e, "failed to record veil log for inspect");
+    }
     Ok(Json(json!({ "result": res })))
 }
 

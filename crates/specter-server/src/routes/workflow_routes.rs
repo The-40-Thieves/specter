@@ -12,8 +12,8 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specter_analyzer::{
-    analyze_knowledge_graph, compare_score_reports, discover_local_toolchain,
-    render_score_report_html, run_local_security_scanners, scan_repository,
+    analyze_knowledge_graph, discover_local_toolchain, render_score_report_html,
+    run_local_security_scanners, scan_repository,
 };
 use specter_core::compile_app_context;
 use specter_db::{NewAgentRun, NewWorkOrder};
@@ -120,6 +120,7 @@ pub(crate) async fn batch_plan_work_orders(
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let rows = state
         .db
         .list_work_orders(&ctx, project_id)
@@ -167,6 +168,7 @@ pub(crate) async fn create_snapshot(
     Json(req): Json<CreateSnapshotReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let project = state
         .db
         .get_project(&ctx, project_id)
@@ -210,6 +212,7 @@ pub(crate) async fn fork_snapshot(
     Path(snapshot_id): Path<Uuid>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let orig = state
         .db
         .get_app_context_snapshot(&ctx, snapshot_id)
@@ -265,6 +268,7 @@ pub(crate) async fn create_comment(
     Json(req): Json<CreateCommentReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let art = state
         .db
         .get_artifact(&ctx, artifact_id)
@@ -291,6 +295,7 @@ pub(crate) async fn resolve_comment(
     Path(comment_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let row = state
         .db
         .resolve_section_comment(&ctx, comment_id, true)
@@ -323,10 +328,11 @@ pub(crate) async fn export_artifact(
             serde_json::to_string_pretty(&art).unwrap_or_default(),
         )),
         "html" => {
+            let title_esc = art.title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
             let esc = art.content_md.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
             Ok((
                 [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                format!("<!doctype html><html><body style='font-family:system-ui;max-width:860px;margin:2rem auto'><h1>{}</h1><pre style='white-space:pre-wrap'>{esc}</pre></body></html>", art.title),
+                format!("<!doctype html><html><body style='font-family:system-ui;max-width:860px;margin:2rem auto'><h1>{title_esc}</h1><pre style='white-space:pre-wrap'>{esc}</pre></body></html>"),
             ))
         }
         "csv" => Ok((
@@ -346,6 +352,7 @@ pub(crate) async fn run_artifact_review_board(
     Path(artifact_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let art = state
         .db
         .get_artifact(&ctx, artifact_id)
@@ -383,7 +390,7 @@ pub(crate) async fn run_coding_agent_endpoint(
     let result = run_work_order_agent(&input);
     let output_val = serde_json::to_value(&result).unwrap_or(json!({}));
     let input_val = json!({ "story_code": input.story_code, "dry_run": input.dry_run, "repo_path": input.repo_path });
-    let _ = state
+    if let Err(e) = state
         .db
         .record_agent_run(
             &ctx,
@@ -401,7 +408,10 @@ pub(crate) async fn run_coding_agent_endpoint(
                 error_text: if result.stderr_excerpt.is_empty() { None } else { Some(&result.stderr_excerpt) },
             },
         )
-        .await;
+        .await
+    {
+        tracing::warn!(%project_id, runner = %result.runner, error = %e, "failed to record agent run");
+    }
     Ok(Json(json!({ "run": result })))
 }
 
@@ -431,7 +441,8 @@ pub(crate) async fn run_local_code_scan(
     Path(_project_id): Path<Uuid>,
     Json(req): Json<PathReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let _ctx = auth_ctx(&headers, &state).await?;
+    let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let target = PathBuf::from(req.path.unwrap_or_else(|| ".".into()));
     let tools = req.tools.unwrap_or_default();
     let res = tokio::task::spawn_blocking(move || run_local_security_scanners(&target, &tools))
@@ -481,7 +492,6 @@ pub(crate) async fn compare_scans(
         "previous_scanned_at": prev.scanned_at,
         "current_scanned_at": latest.scanned_at,
     });
-    let _ = compare_score_reports;
     Ok(Json(dummy_compare))
 }
 

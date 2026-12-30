@@ -1,4 +1,4 @@
-use crate::{ApiError, AppState, auth_ctx};
+use crate::{ApiError, AppState, auth_ctx, rbac::require_admin, rbac::require_writer};
 use axum::{
     Json,
     body::Bytes,
@@ -8,7 +8,9 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use specter_connectors::{GitHubClient, LinearClient, verify_hmac_sha256};
+use specter_connectors::{
+    GitHubClient, GitLabClient, JiraClient, LinearClient, SlackClient, verify_hmac_sha256,
+};
 use specter_mcp::load_mcp_app_html;
 use uuid::Uuid;
 
@@ -39,13 +41,31 @@ pub(crate) async fn upsert_connector(
     Json(req): Json<UpsertConnectorReq>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_admin(&ctx)?;
+    let sealed_ref: Option<String> = match req.secret_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw)
+            if raw.starts_with("enc:v1:")
+                || raw.starts_with("env:")
+                || raw.starts_with("gcp-sm:")
+                || raw.starts_with("vault:") =>
+        {
+            Some(raw.to_string())
+        }
+        Some(raw) => Some(
+            state
+                .vault
+                .seal(&ctx.org_id.to_string(), raw)
+                .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        ),
+        None => None,
+    };
     let row = state
         .db
         .upsert_connector_config(
             &ctx,
             req.provider.trim(),
             &req.config_json.unwrap_or(json!({})),
-            req.secret_ref.as_deref(),
+            sealed_ref.as_deref(),
             req.enabled.unwrap_or(true),
         )
         .await
@@ -80,6 +100,7 @@ pub(crate) async fn sync_github(
     Json(req): Json<SyncGitHubReq>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let (ext_id, ext_url, status) = match GitHubClient::from_env() {
         Some(client) => match client.get_repo(req.owner.trim(), req.repo.trim()).await {
             Ok(info) => (info.full_name, info.html_url, "synced"),
@@ -114,6 +135,7 @@ pub(crate) async fn sync_linear(
     Json(req): Json<SyncLinearReq>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let (ext_id, ext_url, status) = match LinearClient::from_env() {
         Some(client) => match client
             .create_issue(
@@ -146,6 +168,125 @@ pub(crate) async fn sync_linear(
             &ext_url,
             status,
         )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "link": link })))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct SyncJiraReq {
+    project_key: String,
+    summary: String,
+    description: Option<String>,
+    artifact_id: Option<Uuid>,
+}
+
+pub(crate) async fn sync_jira(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<SyncJiraReq>,
+) -> Result<Json<Value>, ApiError> {
+    let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
+    let (ext_id, ext_url, status) = match JiraClient::from_env() {
+        Some(client) => match client
+            .create_issue(
+                req.project_key.trim(),
+                req.summary.trim(),
+                req.description.as_deref().unwrap_or(""),
+            )
+            .await
+        {
+            Ok(issue) => (issue.key, issue.self_url, "synced"),
+            Err(e) => return Err(ApiError(StatusCode::BAD_GATEWAY, e.to_string())),
+        },
+        None => (
+            format!(
+                "{}-DRYRUN-{}",
+                req.project_key.trim().to_ascii_uppercase(),
+                Uuid::now_v7().simple().to_string().chars().take(6).collect::<String>()
+            ),
+            "https://atlassian.net".to_string(),
+            "dry_run",
+        ),
+    };
+    let link = state
+        .db
+        .record_external_link(&ctx, project_id, req.artifact_id, "jira", &ext_id, &ext_url, status)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "link": link })))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct SyncGitLabReq {
+    project_ref: String,
+}
+
+pub(crate) async fn sync_gitlab(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<SyncGitLabReq>,
+) -> Result<Json<Value>, ApiError> {
+    let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
+    let encoded = req.project_ref.trim().replace('/', "%2F");
+    let (ext_id, ext_url, status) = match GitLabClient::from_env() {
+        Some(client) => match client.get_project(&encoded).await {
+            Ok(info) => (info.path_with_namespace, info.web_url, "synced"),
+            Err(e) => return Err(ApiError(StatusCode::BAD_GATEWAY, e.to_string())),
+        },
+        None => (
+            req.project_ref.trim().to_string(),
+            format!("https://gitlab.com/{}", req.project_ref.trim()),
+            "dry_run",
+        ),
+    };
+    let link = state
+        .db
+        .record_external_link(&ctx, project_id, None, "gitlab", &ext_id, &ext_url, status)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "link": link })))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct NotifySlackReq {
+    channel: String,
+    text: String,
+}
+
+pub(crate) async fn notify_slack(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<NotifySlackReq>,
+) -> Result<Json<Value>, ApiError> {
+    let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
+    let (ext_id, ext_url, status) = match SlackClient::from_env() {
+        Some(client) => match client.post_message(req.channel.trim(), req.text.trim()).await {
+            Ok(body) => (
+                body.get("ts").and_then(Value::as_str).unwrap_or("sent").to_string(),
+                format!("https://slack.com/app_redirect?channel={}", req.channel.trim()),
+                "synced",
+            ),
+            Err(e) => return Err(ApiError(StatusCode::BAD_GATEWAY, e.to_string())),
+        },
+        None => (
+            format!(
+                "slack-dryrun-{}",
+                Uuid::now_v7().simple().to_string().chars().take(6).collect::<String>()
+            ),
+            "https://slack.com".to_string(),
+            "dry_run",
+        ),
+    };
+    let link = state
+        .db
+        .record_external_link(&ctx, project_id, None, "slack", &ext_id, &ext_url, status)
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "link": link })))

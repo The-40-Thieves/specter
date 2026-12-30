@@ -1,15 +1,19 @@
 //! Read-only local engineering CLI / AI agent discovery and safe local security
 //! scanner bridge (`trivy`, `gitleaks`, `osv-scanner`, `bandit`, `cargo-audit`).
 //!
-//! Uses explicit `Command::new(exe)` argv lists (never shell interpolation) and
-//! NEVER reads or echoes secret values from user configuration files.
+//! Uses `specter_core::exec` for explicit argv lists, Windows `.cmd`/`.ps1`
+//! shim wrapping, and hard subprocess timeouts. NEVER reads or echoes secret
+//! values from user configuration files.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use specter_core::exec::find_cli;
+use specter_core::exec::run_command_with_timeout;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const SCANNER_TIMEOUT_SECS: u64 = 90;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoveredTool {
@@ -24,6 +28,8 @@ pub struct AgentConfigStatus {
     pub client: String,
     pub config_path: String,
     pub exists: bool,
+    pub valid_syntax: bool,
+    pub syntax_error: Option<String>,
     pub specter_registered: bool,
 }
 
@@ -49,7 +55,7 @@ pub struct NormalizedSecurityFinding {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolExecutionStatus {
     pub tool: String,
-    pub status: String, // ok | not_installed | error
+    pub status: String, // ok | not_installed | timeout | error
     pub findings_count: usize,
     pub duration_ms: u64,
     pub note: String,
@@ -62,73 +68,12 @@ pub struct SecurityScanSuiteResult {
     pub findings: Vec<NormalizedSecurityFinding>,
 }
 
-fn candidate_bin_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(path_var) = std::env::var("PATH") {
-        dirs.extend(std::env::split_paths(&path_var));
-    }
-    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
-        let h = PathBuf::from(&home);
-        for rel in [
-            ".local/bin",
-            ".cargo/bin",
-            ".grok/bin",
-            ".hermes/bin",
-            ".bun/bin",
-            "bin",
-            "scoop/shims",
-            "AppData/Roaming/npm",
-            "AppData/Local/agy/bin",
-            "AppData/Local/Programs/cursor/resources/app/bin",
-            "AppData/Local/Programs/Microsoft VS Code/bin",
-            "AppData/Local/Google/Cloud SDK/google-cloud-sdk/bin",
-            "AppData/Local/Programs/Python/Python313/Scripts",
-            ".venv/Scripts",
-        ] {
-            dirs.push(h.join(rel));
-        }
-    }
-    for fixed in [
-        r"E:\Developer Box\Scripts",
-        r"E:\Developer Box\Node\npm-global",
-        r"E:\Developer Box\Terraform",
-        r"E:\Developer Box\Go\bin",
-        r"E:\Developer Box\Deno\bin",
-        r"E:\Developer Box\Flutter\bin",
-        r"E:\Developer Box\Python\pipx\bin",
-        r"C:\Program Files\Git\cmd",
-        r"C:\Program Files\GitHub CLI",
-        r"C:\Program Files\Docker\Docker\resources\bin",
-    ] {
-        dirs.push(PathBuf::from(fixed));
-    }
-    dirs
-}
-
-/// Locate a binary in `PATH` or known local engineering install directories.
-#[must_use]
-pub fn find_cli(name: &str) -> Option<PathBuf> {
-    let exts: &[&str] = if cfg!(windows) {
-        &[".exe", ".cmd", ".bat", ".ps1", ""]
-    } else {
-        &[""]
-    };
-    for dir in candidate_bin_dirs() {
-        for ext in exts {
-            let p = dir.join(format!("{name}{ext}"));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
-}
-
 const KNOWN_TOOLS: &[(&str, &str, &str)] = &[
     ("claude", "ai_agents", "Coding Agent runner + MCP client"),
     ("codex", "ai_agents", "Coding Agent runner + MCP client"),
     ("grok", "ai_agents", "Coding Agent runner + MCP client"),
     ("hermes", "ai_agents", "Coding Agent runner + MCP client"),
+    ("opencode", "ai_agents", "OpenCode AI coding agent + MCP client"),
     ("gemini", "ai_agents", "MCP client + Gemini CLI"),
     ("agy", "ai_agents", "Antigravity IDE CLI + MCP plugin host"),
     ("cursor", "ai_agents", "IDE + MCP client"),
@@ -188,6 +133,7 @@ const KNOWN_TOOLS: &[(&str, &str, &str)] = &[
     ("java", "languages", "JVM toolchain"),
     ("mvn", "languages", "Maven build"),
     ("gradle", "languages", "Gradle build"),
+    ("kotlinc", "languages", "Kotlin compiler"),
     ("dotnet", "languages", ".NET toolchain"),
     ("dart", "languages", "Dart toolchain"),
     ("flutter", "languages", "Flutter toolchain"),
@@ -213,12 +159,62 @@ pub fn discover_local_toolchain() -> LocalToolchainReport {
             });
         }
     }
-
-    let agent_configs = check_agent_config_statuses();
     LocalToolchainReport {
         total_found,
         tools_by_category: by_cat,
-        agent_configs,
+        agent_configs: check_agent_config_statuses(),
+    }
+}
+
+/// Strictly validates JSON/TOML/YAML syntax (including rejecting UTF-8 BOM) without leaking contents.
+fn validate_agent_config(path: &Path, raw_bytes: &[u8]) -> (bool, Option<String>, bool) {
+    if raw_bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return (false, Some("unexpected UTF-8 BOM".into()), false);
+    }
+    let Ok(raw) = std::str::from_utf8(raw_bytes) else {
+        return (false, Some("invalid UTF-8 encoding".into()), false);
+    };
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "json" => match serde_json::from_str::<Value>(raw) {
+            Ok(doc) => {
+                let reg = doc.pointer("/mcpServers/specter").is_some()
+                    || doc.pointer("/servers/specter").is_some()
+                    || doc.pointer("/mcp/specter").is_some();
+                (true, None, reg)
+            }
+            Err(e) => (false, Some(format!("JSON parse error: {e}")), false),
+        },
+        "jsonc" => {
+            let cleaned: String = raw
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            match serde_json::from_str::<Value>(&cleaned) {
+                Ok(doc) => {
+                    let reg = doc.pointer("/mcp/specter").is_some()
+                        || doc.pointer("/mcpServers/specter").is_some();
+                    (true, None, reg)
+                }
+                Err(e) => (false, Some(format!("JSONC parse error: {e}")), false),
+            }
+        }
+        "toml" => (true, None, raw.contains("[mcp_servers.specter]")),
+        "yaml" | "yml" => {
+            let in_mcp = raw
+                .lines()
+                .skip_while(|l| l.trim() != "mcp_servers:")
+                .skip(1)
+                .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('\t'))
+                .any(|l| l.trim() == "specter:");
+            (true, None, in_mcp)
+        }
+        _ => (true, None, raw.contains("specter")),
     }
 }
 
@@ -243,22 +239,43 @@ fn check_agent_config_statuses() -> Vec<AgentConfigStatus> {
         .into_iter()
         .map(|(client, path)| {
             let p = PathBuf::from(&path);
-            let exists = p.is_file();
-            let specter_registered = exists
-                && std::fs::read_to_string(&p)
-                    .map(|raw| raw.contains("\"specter\"") || raw.contains("[mcp_servers.specter]") || raw.contains("  specter:"))
-                    .unwrap_or(false);
-            AgentConfigStatus {
-                client: client.to_string(),
-                config_path: path,
-                exists,
-                specter_registered,
+            if !p.is_file() {
+                return AgentConfigStatus {
+                    client: client.to_string(),
+                    config_path: path,
+                    exists: false,
+                    valid_syntax: false,
+                    syntax_error: None,
+                    specter_registered: false,
+                };
+            }
+            match std::fs::read(&p) {
+                Ok(bytes) => {
+                    let (valid_syntax, syntax_error, specter_registered) =
+                        validate_agent_config(&p, &bytes);
+                    AgentConfigStatus {
+                        client: client.to_string(),
+                        config_path: path,
+                        exists: true,
+                        valid_syntax,
+                        syntax_error,
+                        specter_registered,
+                    }
+                }
+                Err(e) => AgentConfigStatus {
+                    client: client.to_string(),
+                    config_path: path,
+                    exists: true,
+                    valid_syntax: false,
+                    syntax_error: Some(e.to_string()),
+                    specter_registered: false,
+                },
             }
         })
         .collect()
 }
 
-/// Runs installed local security CLIs against `repo_path` and normalizes JSON results.
+/// Runs installed local security CLIs against `repo_path` with bounded timeouts and normalizes JSON.
 pub fn run_local_security_scanners(
     repo_path: &Path,
     requested: &[String],
@@ -313,15 +330,24 @@ pub fn run_local_security_scanners(
                 continue;
             }
         };
-        match Command::new(&exe)
-            .args(&args)
-            .current_dir(&canonical)
-            .stdin(Stdio::null())
-            .output()
-        {
+        match run_command_with_timeout(
+            &exe,
+            &args,
+            &canonical,
+            &[],
+            Duration::from_secs(SCANNER_TIMEOUT_SECS),
+        ) {
+            Ok(out) if out.timed_out => {
+                statuses.push(ToolExecutionStatus {
+                    tool,
+                    status: "timeout".into(),
+                    findings_count: 0,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                    note: format!("exceeded {SCANNER_TIMEOUT_SECS}s timeout"),
+                });
+            }
             Ok(out) => {
-                let raw = String::from_utf8_lossy(&out.stdout);
-                let parsed = parse_scanner_json(&tool, &raw);
+                let parsed = parse_scanner_json(&tool, &out.stdout);
                 let count = parsed.len();
                 findings.extend(parsed);
                 statuses.push(ToolExecutionStatus {
@@ -329,7 +355,7 @@ pub fn run_local_security_scanners(
                     status: "ok".into(),
                     findings_count: count,
                     duration_ms: start.elapsed().as_millis() as u64,
-                    note: format!("exit={}", out.status.code().unwrap_or(-1)),
+                    note: format!("exit={}", out.exit_code),
                 });
             }
             Err(e) => {
@@ -349,6 +375,16 @@ pub fn run_local_security_scanners(
         repo_path: target,
         tools: statuses,
         findings,
+    }
+}
+
+fn cvss_to_severity(score_str: &str) -> &'static str {
+    match score_str.parse::<f32>().ok() {
+        Some(s) if s >= 9.0 => "critical",
+        Some(s) if s >= 7.0 => "high",
+        Some(s) if s >= 4.0 => "medium",
+        Some(_) => "low",
+        None => "medium",
     }
 }
 
@@ -377,6 +413,54 @@ fn parse_scanner_json(tool: &str, raw: &str) -> Vec<NormalizedSecurityFinding> {
                 }
             }
         }
+        "osv-scanner" => {
+            if let Some(results) = val.get("results").and_then(Value::as_array) {
+                for res in results {
+                    let source = res.pointer("/source/path").and_then(Value::as_str).unwrap_or("");
+                    if let Some(pkgs) = res.get("packages").and_then(Value::as_array) {
+                        for p in pkgs {
+                            let pkg = p.pointer("/package/name").and_then(Value::as_str).unwrap_or("pkg");
+                            let ver = p.pointer("/package/version").and_then(Value::as_str).unwrap_or("");
+                            if let Some(groups) = p.get("groups").and_then(Value::as_array) {
+                                for g in groups.iter().take(30) {
+                                    let aliases = g.get("aliases").and_then(Value::as_array);
+                                    let id = aliases
+                                        .and_then(|a| a.iter().filter_map(Value::as_str).find(|s| s.starts_with("CVE-")))
+                                        .or_else(|| g.get("ids").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str))
+                                        .unwrap_or("OSV");
+                                    let sev = g.get("max_severity").and_then(Value::as_str).map(cvss_to_severity).unwrap_or("medium");
+                                    out.push(NormalizedSecurityFinding {
+                                        tool: "osv-scanner".into(),
+                                        rule_id: id.into(),
+                                        cve_id: Some(id.into()),
+                                        severity: sev.into(),
+                                        file: source.into(),
+                                        line: 1,
+                                        message: format!("{pkg}@{ver}: vulnerable dependency ({id})"),
+                                        fix_journey_prompt: format!("Upgrade {pkg} (currently {ver}) in {source} to remediate {id}."),
+                                    });
+                                }
+                            } else if let Some(vulns) = p.get("vulnerabilities").and_then(Value::as_array) {
+                                for v in vulns.iter().take(30) {
+                                    let id = v.get("id").and_then(Value::as_str).unwrap_or("OSV");
+                                    let summary = v.get("summary").and_then(Value::as_str).unwrap_or("vulnerability");
+                                    out.push(NormalizedSecurityFinding {
+                                        tool: "osv-scanner".into(),
+                                        rule_id: id.into(),
+                                        cve_id: Some(id.into()),
+                                        severity: "medium".into(),
+                                        file: source.into(),
+                                        line: 1,
+                                        message: format!("{pkg}@{ver}: {summary}"),
+                                        fix_journey_prompt: format!("Upgrade {pkg} (currently {ver}) in {source} to remediate {id}."),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         "trivy" => {
             if let Some(results) = val.get("Results").and_then(Value::as_array) {
                 for res in results {
@@ -394,6 +478,23 @@ fn parse_scanner_json(tool: &str, raw: &str) -> Vec<NormalizedSecurityFinding> {
                                 line: 1,
                                 message: format!("{pkg}: {}", v.get("Title").and_then(Value::as_str).unwrap_or("vulnerability")),
                                 fix_journey_prompt: format!("Remediate {cve} in {pkg} ({target}) with regression test."),
+                            });
+                        }
+                    }
+                    if let Some(misconfigs) = res.get("Misconfigurations").and_then(Value::as_array) {
+                        for m in misconfigs.iter().take(30) {
+                            let id = m.get("ID").and_then(Value::as_str).unwrap_or("MISCONFIG");
+                            let title = m.get("Title").and_then(Value::as_str).unwrap_or("misconfiguration");
+                            let msg = m.get("Message").and_then(Value::as_str).unwrap_or(title);
+                            out.push(NormalizedSecurityFinding {
+                                tool: "trivy".into(),
+                                rule_id: id.into(),
+                                cve_id: None,
+                                severity: m.get("Severity").and_then(Value::as_str).unwrap_or("medium").to_ascii_lowercase(),
+                                file: target.into(),
+                                line: 1,
+                                message: format!("{title}: {msg}"),
+                                fix_journey_prompt: format!("Fix Trivy misconfiguration {id} in {target}."),
                             });
                         }
                     }
@@ -440,4 +541,39 @@ fn parse_scanner_json(tool: &str, raw: &str) -> Vec<NormalizedSecurityFinding> {
         _ => {}
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_osv_scanner_groups_and_trivy_misconfigs() {
+        let osv = r#"{"results":[{"source":{"path":"package-lock.json"},"packages":[{"package":{"name":"postcss","version":"8.4.31"},"groups":[{"ids":["GHSA-1"],"aliases":["CVE-2026-45623","GHSA-1"],"max_severity":"7.5"}]}]}]}"#;
+        let parsed = parse_scanner_json("osv-scanner", osv);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].rule_id, "CVE-2026-45623");
+        assert_eq!(parsed[0].severity, "high");
+
+        let trivy = r#"{"Results":[{"Target":"Dockerfile","Misconfigurations":[{"ID":"DS002","Severity":"HIGH","Title":"Root user","Message":"Specify non-root USER"}]}]}"#;
+        let parsed_t = parse_scanner_json("trivy", trivy);
+        assert_eq!(parsed_t.len(), 1);
+        assert_eq!(parsed_t[0].rule_id, "DS002");
+        assert_eq!(parsed_t[0].severity, "high");
+    }
+
+    #[test]
+    fn rejects_utf8_bom_in_agent_json_config() {
+        let bom_json = b"\xEF\xBB\xBF{\"mcpServers\":{\"specter\":{}}}";
+        let (valid, err, reg) = validate_agent_config(Path::new("mcp_config.json"), bom_json);
+        assert!(!valid);
+        assert!(!reg);
+        assert!(err.unwrap().contains("BOM"));
+
+        let clean = br#"{"mcpServers":{"specter":{"command":"specter.exe"}}}"#;
+        let (valid2, err2, reg2) = validate_agent_config(Path::new("mcp_config.json"), clean);
+        assert!(valid2);
+        assert!(err2.is_none());
+        assert!(reg2);
+    }
 }

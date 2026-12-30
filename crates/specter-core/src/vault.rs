@@ -59,6 +59,13 @@ impl TenantVault {
         Ok(Self::from_master_bytes(arr))
     }
 
+    /// Generate a CSPRNG-seeded ephemeral vault (for local dev when no master key is set).
+    pub fn generate_ephemeral() -> Result<Self, VaultError> {
+        let mut master = [0u8; 32];
+        getrandom::fill(&mut master).map_err(|e| VaultError::Entropy(e.to_string()))?;
+        Ok(Self::from_master_bytes(master))
+    }
+
     /// Seal plaintext scoped to `org_id` AAD so ciphertexts cannot be moved across tenants.
     pub fn seal(&self, org_id: &str, plaintext: &str) -> Result<String, VaultError> {
         let mut nonce = [0u8; NONCE_LEN];

@@ -1,7 +1,7 @@
 //! Safe, backed-up `specter integrate status` and `specter integrate apply` helpers.
-//! Supports JSON-based MCP clients directly (`claude-desktop`, `cursor`, `vscode`,
-//! `opencode`, `windsurf`, `gemini`, `antigravity`) and reports status for TOML/YAML
-//! clients (`codex`, `grok`, `hermes`, `claude-code`).
+//! Supports all 11 MCP clients with BOM-free UTF-8 writes and timestamped backups:
+//! JSON/JSONC (`claude-code`, `claude-desktop`, `cursor`, `vscode`, `opencode`,
+//! `windsurf`, `gemini`, `antigravity`), TOML (`codex`, `grok`), and YAML (`hermes`).
 
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -19,12 +19,18 @@ pub fn cmd_integrate_status() -> Result<()> {
     for c in &report.agent_configs {
         let state = if !c.exists {
             "missing"
+        } else if !c.valid_syntax {
+            "INVALID_SYNTAX"
         } else if c.specter_registered {
             "REGISTERED"
         } else {
             "not_registered"
         };
-        println!("  {:<16} {:<16} {}", c.client, state, c.config_path);
+        if let Some(err) = &c.syntax_error {
+            println!("  {:<16} {:<16} {}  ({})", c.client, state, c.config_path, err);
+        } else {
+            println!("  {:<16} {:<16} {}", c.client, state, c.config_path);
+        }
     }
     Ok(())
 }
@@ -38,16 +44,27 @@ fn backup_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn merge_json_server(path: &Path, root_key: &str, entry: Value, dry_run: bool) -> Result<()> {
+fn strip_bom(raw: &str) -> &str {
+    raw.strip_prefix('\u{feff}').unwrap_or(raw)
+}
+
+fn merge_json_server(path: &Path, root_key: &str, entry: Value, is_jsonc: bool, dry_run: bool) -> Result<()> {
     let mut doc: Value = if path.is_file() {
-        let raw = std::fs::read_to_string(path)?;
-        serde_json::from_str(&raw).with_context(|| format!("invalid JSON in {}", path.display()))?
+        let raw_owned = std::fs::read_to_string(path)?;
+        let raw = strip_bom(&raw_owned);
+        let parsed_src = if is_jsonc {
+            raw.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            raw.to_string()
+        };
+        serde_json::from_str(&parsed_src).with_context(|| format!("invalid JSON in {}", path.display()))?
     } else {
         json!({})
     };
-    let obj = doc
-        .as_object_mut()
-        .context("config root is not a JSON object")?;
+    let obj = doc.as_object_mut().context("config root is not a JSON object")?;
     let servers = obj.entry(root_key.to_string()).or_insert_with(|| json!({}));
     let smap = servers
         .as_object_mut()
@@ -61,49 +78,150 @@ fn merge_json_server(path: &Path, root_key: &str, entry: Value, dry_run: bool) -
         std::fs::create_dir_all(parent)?;
     }
     backup_file(path)?;
-    std::fs::write(path, serde_json::to_string_pretty(&doc)?)?;
+    // Rust `std::fs::write` writes raw UTF-8 with NO BOM.
+    std::fs::write(path, format!("{}\n", serde_json::to_string_pretty(&doc)?))?;
     println!("Updated {} ({root_key}.specter)", path.display());
     Ok(())
+}
+
+fn merge_toml_server(path: &Path, dry_run: bool) -> Result<()> {
+    let raw_owned = if path.is_file() {
+        std::fs::read_to_string(path)?
+    } else {
+        String::new()
+    };
+    let raw = strip_bom(&raw_owned);
+    if raw.contains("[mcp_servers.specter]") {
+        println!("Already registered in {}", path.display());
+        return Ok(());
+    }
+    if dry_run {
+        println!("[dry-run] would append [mcp_servers.specter] to {}", path.display());
+        return Ok(());
+    }
+    let block = format!(
+        "\n[mcp_servers.specter]\ncommand = \"{DEFAULT_EXE}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\nDATABASE_URL = \"{DEFAULT_DB_URL}\"\nSPECTER_MCP_APPS_DIR = \"{DEFAULT_APPS_DIR}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
+    );
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    backup_file(path)?;
+    std::fs::write(path, format!("{raw}{block}"))?;
+    println!("Updated {} ([mcp_servers.specter])", path.display());
+    Ok(())
+}
+
+fn merge_hermes_yaml(path: &Path, dry_run: bool) -> Result<()> {
+    if !path.is_file() {
+        println!("Skipped {} (config file not found)", path.display());
+        return Ok(());
+    }
+    let raw_owned = std::fs::read_to_string(path)?;
+    let raw = strip_bom(&raw_owned);
+    let already = raw
+        .lines()
+        .skip_while(|l| l.trim() != "mcp_servers:")
+        .skip(1)
+        .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('\t'))
+        .any(|l| l.trim() == "specter:");
+    if already {
+        println!("Already registered in {}", path.display());
+        return Ok(());
+    }
+    if dry_run {
+        println!("[dry-run] would insert specter under mcp_servers: in {}", path.display());
+        return Ok(());
+    }
+    let block = format!(
+        "  specter:\n    command: \"{DEFAULT_EXE}\"\n    args:\n      - \"mcp\"\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+    );
+    let mut updated = String::new();
+    let mut inserted = false;
+    for line in raw.split_inclusive('\n') {
+        updated.push_str(line);
+        if !inserted && line.trim() == "mcp_servers:" {
+            if !line.ends_with('\n') {
+                updated.push('\n');
+            }
+            updated.push_str(&block);
+            inserted = true;
+        }
+    }
+    if !inserted {
+        if !updated.ends_with('\n') && !updated.is_empty() {
+            updated.push('\n');
+        }
+        updated.push_str("mcp_servers:\n");
+        updated.push_str(&block);
+    }
+    backup_file(path)?;
+    std::fs::write(path, updated)?;
+    println!("Updated {} (mcp_servers.specter)", path.display());
+    Ok(())
+}
+
+fn should_apply(client: Option<&str>, name: &str) -> bool {
+    match client {
+        None | Some("all") => true,
+        Some(filter) => filter == name,
+    }
 }
 
 pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
     let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
     let appdata = std::env::var("APPDATA").unwrap_or_default();
+    let localapp = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let env_obj = json!({
         "DATABASE_URL": DEFAULT_DB_URL,
         "SPECTER_MCP_APPS_DIR": DEFAULT_APPS_DIR,
         "SPECTER_PERSONAL_MODE": "true"
     });
-    let std_entry = json!({
-        "command": DEFAULT_EXE,
-        "args": ["mcp"],
-        "env": env_obj
+    let std_entry = json!({ "command": DEFAULT_EXE, "args": ["mcp"], "env": env_obj });
+    let vscode_entry = json!({ "type": "stdio", "command": DEFAULT_EXE, "args": ["mcp"], "env": env_obj });
+    let opencode_entry = json!({
+        "type": "local",
+        "command": [DEFAULT_EXE, "mcp"],
+        "environment": env_obj,
+        "enabled": true
     });
-    let vscode_entry = json!({
-        "type": "stdio",
-        "command": DEFAULT_EXE,
-        "args": ["mcp"],
-        "env": env_obj
-    });
-    let targets: &[(&str, PathBuf, &str, Value)] = &[
-        ("claude-desktop", PathBuf::from(format!(r"{appdata}\Claude\claude_desktop_config.json")), "mcpServers", std_entry.clone()),
-        ("cursor", PathBuf::from(format!(r"{home}\.cursor\mcp.json")), "mcpServers", std_entry.clone()),
-        ("windsurf", PathBuf::from(format!(r"{home}\.codeium\windsurf\mcp_config.json")), "mcpServers", std_entry.clone()),
-        ("gemini", PathBuf::from(format!(r"{home}\.gemini\settings.json")), "mcpServers", std_entry.clone()),
-        ("vscode", PathBuf::from(format!(r"{appdata}\Code\User\mcp.json")), "servers", vscode_entry),
+
+    let json_targets: &[(&str, PathBuf, &str, Value, bool)] = &[
+        ("claude-code", PathBuf::from(format!(r"{home}\.claude.json")), "mcpServers", std_entry.clone(), false),
+        ("claude-desktop", PathBuf::from(format!(r"{appdata}\Claude\claude_desktop_config.json")), "mcpServers", std_entry.clone(), false),
+        ("cursor", PathBuf::from(format!(r"{home}\.cursor\mcp.json")), "mcpServers", std_entry.clone(), false),
+        ("windsurf", PathBuf::from(format!(r"{home}\.codeium\windsurf\mcp_config.json")), "mcpServers", std_entry.clone(), false),
+        ("gemini", PathBuf::from(format!(r"{home}\.gemini\settings.json")), "mcpServers", std_entry.clone(), false),
+        ("vscode", PathBuf::from(format!(r"{appdata}\Code\User\mcp.json")), "servers", vscode_entry, false),
+        ("opencode", PathBuf::from(format!(r"{home}\.config\opencode\opencode.jsonc")), "mcp", opencode_entry, true),
+        ("antigravity", PathBuf::from(format!(r"{home}\.gemini\config\plugins\specter\mcp_config.json")), "mcpServers", std_entry, false),
     ];
 
-    for (name, path, key, entry) in targets {
-        if let Some(filter) = client
-            && filter != "all"
-            && filter != *name
-        {
+    for (name, path, key, entry, is_jsonc) in json_targets {
+        if !should_apply(client, name) {
             continue;
         }
-        if let Err(e) = merge_json_server(path, key, entry.clone(), dry_run) {
+        if let Err(e) = merge_json_server(path, key, entry.clone(), *is_jsonc, dry_run) {
             eprintln!("WARN skipped {name}: {e}");
         }
     }
-    println!("For CLI-managed clients run: claude mcp add / codex mcp add / grok mcp add / hermes mcp add (or scripts/apply-agent-integrations.ps1).");
+
+    for (name, path) in [
+        ("codex", PathBuf::from(format!(r"{home}\.codex\config.toml"))),
+        ("grok", PathBuf::from(format!(r"{home}\.grok\config.toml"))),
+    ] {
+        if !should_apply(client, name) {
+            continue;
+        }
+        if let Err(e) = merge_toml_server(&path, dry_run) {
+            eprintln!("WARN skipped {name}: {e}");
+        }
+    }
+
+    if should_apply(client, "hermes") {
+        let hermes_path = PathBuf::from(format!(r"{localapp}\Hermes\config.yaml"));
+        if let Err(e) = merge_hermes_yaml(&hermes_path, dry_run) {
+            eprintln!("WARN skipped hermes: {e}");
+        }
+    }
     Ok(())
 }

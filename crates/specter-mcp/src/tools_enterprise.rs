@@ -3,13 +3,14 @@
 use crate::SpecterMcpServer;
 use crate::params_enterprise::{
     CodeGraphParams, VeilScanParams, RoadmapToolParams, RunCodingAgentParams,
-    ReviewBoardParams, RunSecurityToolsParams, ServiceHubParams, TemplatesFrameworksParams,
-    WorkOrderToolParams,
+    ReviewBoardParams, RunSecurityToolsParams, ServiceHubParams, SyncConnectorParams,
+    TemplatesFrameworksParams, WorkOrderToolParams,
 };
 use serde_json::json;
 use specter_analyzer::{
     analyze_knowledge_graph, discover_local_toolchain, run_local_security_scanners,
 };
+use specter_connectors::{GitLabClient, JiraClient, SlackClient};
 use specter_core::{
     builtin_industry_frameworks, builtin_modernization_templates,
     veil::{VeilMode, veil_process},
@@ -190,5 +191,66 @@ impl SpecterMcpServer {
                 Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
             },
         }
+    }
+
+    pub(crate) async fn handle_sync_connector(&self, p: SyncConnectorParams) -> String {
+        let provider = p.provider.trim().to_ascii_lowercase();
+        let summary = p.title.as_deref().unwrap_or("Specter notification");
+        let desc = p.body.as_deref().unwrap_or("");
+        let (ext_id, ext_url, status) = match provider.as_str() {
+            "jira" => match JiraClient::from_env() {
+                Some(client) => match client.create_issue(p.target.trim(), summary, desc).await {
+                    Ok(issue) => (issue.key, issue.self_url, "synced"),
+                    Err(e) => return json!({ "ok": false, "provider": "jira", "error": e.to_string() }).to_string(),
+                },
+                None => (
+                    format!("{}-DRYRUN-{}", p.target.trim().to_ascii_uppercase(), Uuid::now_v7().simple().to_string().chars().take(6).collect::<String>()),
+                    "https://atlassian.net".to_string(),
+                    "dry_run",
+                ),
+            },
+            "gitlab" => match GitLabClient::from_env() {
+                Some(client) => match client.get_project(&p.target.trim().replace('/', "%2F")).await {
+                    Ok(info) => (info.path_with_namespace, info.web_url, "synced"),
+                    Err(e) => return json!({ "ok": false, "provider": "gitlab", "error": e.to_string() }).to_string(),
+                },
+                None => (
+                    p.target.trim().to_string(),
+                    format!("https://gitlab.com/{}", p.target.trim()),
+                    "dry_run",
+                ),
+            },
+            "slack" => match SlackClient::from_env() {
+                Some(client) => match client.post_message(p.target.trim(), summary).await {
+                    Ok(body) => (
+                        body.get("ts").and_then(serde_json::Value::as_str).unwrap_or("sent").to_string(),
+                        format!("https://slack.com/app_redirect?channel={}", p.target.trim()),
+                        "synced",
+                    ),
+                    Err(e) => return json!({ "ok": false, "provider": "slack", "error": e.to_string() }).to_string(),
+                },
+                None => (
+                    format!("slack-dryrun-{}", Uuid::now_v7().simple().to_string().chars().take(6).collect::<String>()),
+                    "https://slack.com".to_string(),
+                    "dry_run",
+                ),
+            },
+            other => {
+                return json!({ "ok": false, "error": format!("unsupported connector '{other}' (use jira, gitlab, or slack)") }).to_string();
+            }
+        };
+
+        if let (Some(db), Some(pid_str)) = (&self.state.db, &p.project_id)
+            && let Ok(pid) = Uuid::parse_str(pid_str)
+        {
+            match db
+                .record_external_link(&self.state.default_ctx, pid, None, &provider, &ext_id, &ext_url, status)
+                .await
+            {
+                Ok(link) => return json!({ "ok": true, "link": link }).to_string(),
+                Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+            }
+        }
+        json!({ "ok": true, "provider": provider, "external_id": ext_id, "external_url": ext_url, "status": status }).to_string()
     }
 }

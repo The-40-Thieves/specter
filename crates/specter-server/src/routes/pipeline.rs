@@ -1,6 +1,7 @@
 use crate::{
     ApiError, AppState, auth_ctx,
     passkey::{PasskeyAssertionPayload, generate_challenge_b64, verify_ed25519_assertion},
+    rbac::require_writer,
 };
 use axum::{
     Json,
@@ -46,6 +47,7 @@ pub(crate) async fn generate_stage(
     Json(req): Json<GenerateStageReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let stage = Stage::parse(&req.stage)
         .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "invalid stage".into()))?;
     let project = state
@@ -72,7 +74,7 @@ pub(crate) async fn generate_stage(
         )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = state
+    if let Err(e) = state
         .db
         .record_llm_invocation(
             &ctx,
@@ -86,7 +88,10 @@ pub(crate) async fn generate_stage(
             generated.output_tokens,
             generated.latency_ms,
         )
-        .await;
+        .await
+    {
+        tracing::warn!(%project_id, artifact_id = %artifact.id, error = %e, "failed to record llm invocation");
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({
@@ -162,6 +167,7 @@ pub(crate) async fn select_option(
     Json(req): Json<SelectOptionReq>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let updated = state
         .db
         .select_artifact_option(&ctx, artifact_id, req.option_id.trim())
@@ -176,6 +182,7 @@ pub(crate) async fn evaluate_artifact_policy(
     Path(artifact_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let artifact = state
         .db
         .get_artifact(&ctx, artifact_id)
@@ -207,6 +214,7 @@ pub(crate) async fn create_gate_challenge(
     Path(artifact_id): Path<Uuid>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let artifact = state
         .db
         .get_artifact(&ctx, artifact_id)

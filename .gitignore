@@ -23,3 +23,6 @@ apps/web/.next/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated knowledge graph outputs
+graphify-out/

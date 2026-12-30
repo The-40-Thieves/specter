@@ -25,4 +25,5 @@ ENV SPECTER_MCP_APPS_DIR=/app/apps/mcp-apps/dist
 
 EXPOSE 8080
 USER nonroot:nonroot
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/specter", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/specter", "serve"]

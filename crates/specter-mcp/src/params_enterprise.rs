@@ -68,3 +68,12 @@ pub struct RoadmapToolParams {
     pub name: Option<String>,
     pub year: Option<i32>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SyncConnectorParams {
+    pub provider: String, // jira | gitlab | slack
+    pub project_id: Option<String>,
+    pub target: String, // Jira project_key | GitLab group/repo | Slack channel
+    pub title: Option<String>,
+    pub body: Option<String>,
+}

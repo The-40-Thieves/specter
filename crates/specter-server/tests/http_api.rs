@@ -8,7 +8,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use serde_json::{Value, json};
-use specter_core::{Ed25519Signer, domain::PERSONAL_ORG_ID};
+use specter_core::{Ed25519Signer, TenantVault, domain::PERSONAL_ORG_ID};
 use specter_db::SpecterDb;
 use specter_llm::{LlmConfig, LlmRouter};
 use specter_server::{AppState, auth::AuthConfig, build_router};
@@ -61,6 +61,7 @@ async fn full_http_api_rbac_metrics_and_workflows() {
         db,
         auth: AuthConfig::from_env(),
         signer: Arc::new(Ed25519Signer::generate("http-test-v1").unwrap()),
+        vault: TenantVault::from_master_bytes([7u8; 32]),
         llm: LlmRouter::new(LlmConfig::mock()).unwrap(),
         neon: None,
         github_webhook_secret: None,
@@ -218,4 +219,62 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["result"]["action"], "tokenize");
+
+    // 7. Connector RBAC + TenantVault secret sealing + Jira/GitLab/Slack dry-run routes
+    let (st, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/v1/connectors",
+        "viewer",
+        Some(json!({ "provider": "slack", "secret_ref": "plain-test-value" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/connectors",
+        "owner",
+        Some(json!({ "provider": "slack", "secret_ref": "plain-test-value", "enabled": true })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let conn_v: Value = serde_json::from_str(&body).unwrap();
+    let stored_ref = conn_v["secret_ref"].as_str().unwrap_or("");
+    assert!(stored_ref.starts_with("enc:v1:"), "expected sealed secret, got: {stored_ref}");
+    assert!(!stored_ref.contains("plain-test-value"));
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/sync/jira"),
+        "owner",
+        Some(json!({ "project_key": "SPC", "summary": "Test Jira Sync" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "jira");
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/sync/gitlab"),
+        "owner",
+        Some(json!({ "project_ref": "acme/specter-demo" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "gitlab");
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/notify/slack"),
+        "owner",
+        Some(json!({ "channel": "eng-deploys", "text": "Gate approved" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "slack");
 }

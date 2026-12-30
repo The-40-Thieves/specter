@@ -87,8 +87,7 @@ impl SpecterMcpServer {
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         if let (Some(db), Some(pid_str)) = (&self.state.db, &p.project_id)
             && let Ok(project_id) = Uuid::parse_str(pid_str)
-        {
-            let _ = db
+            && let Err(e) = db
                 .record_repo_scan(
                     &self.state.default_ctx,
                     project_id,
@@ -100,7 +99,9 @@ impl SpecterMcpServer {
                     &serde_json::to_value(&report.findings).unwrap_or(json!([])),
                     &serde_json::to_value(&report.metrics).unwrap_or(json!({})),
                 )
-                .await;
+                .await
+        {
+            tracing::warn!(%project_id, error = %e, "failed to persist repo scan from MCP");
         }
         let text = format!(
             "SpecterScore™ for {}: {:.1}/100 (NIST Grade {}) — {} files scanned, {} findings",
@@ -159,7 +160,7 @@ impl SpecterMcpServer {
             .await
         {
             Ok(art) => {
-                let _ = db
+                if let Err(e) = db
                     .record_llm_invocation(
                         &self.state.default_ctx,
                         Some(project_id),
@@ -172,7 +173,10 @@ impl SpecterMcpServer {
                         generated.output_tokens,
                         generated.latency_ms,
                     )
-                    .await;
+                    .await
+                {
+                    tracing::warn!(%project_id, artifact_id = %art.id, error = %e, "failed to record llm invocation from MCP");
+                }
                 serde_json::to_string_pretty(&art).unwrap_or_default()
             }
             Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),

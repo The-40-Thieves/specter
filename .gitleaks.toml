@@ -10,6 +10,7 @@ paths = [
   '''(^|/)node_modules/''',
   '''(^|/)\.next/''',
   '''(^|/)dist/''',
+  '''(^|/)graphify-out/''',
   '''Cargo\.lock$''',
   '''package-lock\.json$''',
 ]

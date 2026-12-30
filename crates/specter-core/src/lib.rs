@@ -6,6 +6,7 @@ pub mod context;
 pub mod veil;
 pub mod domain;
 pub mod enterprise_domain;
+pub mod exec;
 pub mod pipeline;
 pub mod provenance;
 pub mod redact;

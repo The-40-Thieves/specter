@@ -13,6 +13,7 @@ New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
 
 $binPath = ($repoRoot -replace '\\', '/') + "/target/release/specter.exe"
 $appsPath = ($repoRoot -replace '\\', '/') + "/apps/mcp-apps/dist"
+$skillsPath = ($repoRoot -replace '\\', '/') + "/skills"
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 
@@ -29,6 +30,7 @@ $mcpConfigJson = @{
       args = @("mcp")
       env = @{
         SPECTER_MCP_APPS_DIR = $appsPath
+        SPECTER_SKILLS_DIR = $skillsPath
         DATABASE_URL = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter"
       }
     }

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Official rmcp 3.17 MCP server for Specter (stdio + Streamable HTTP + ui:// MCP Apps)"
+description = "Official rmcp 3.17.1 MCP server for Specter (stdio + Streamable HTTP + SEP-2640 Skills over MCP + SEP-1865 ui:// MCP Apps)"
 
 [dependencies]
 chrono.workspace = true

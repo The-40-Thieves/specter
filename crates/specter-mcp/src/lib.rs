@@ -1,13 +1,15 @@
-//! Official `rmcp 3.17` MCP server for Specter.
+//! Official `rmcp 3.17.1` MCP server for Specter.
 //!
 //! Exposes Specter's governed software factory over **stdio** (`specter mcp`) and
 //! **Streamable HTTP** (mounted at `/mcp` inside `specter-server`), including
-//! `ui://` MCP Apps resources, Antigravity side-pane/sidebar entrypoints,
+//! **SEP-2640 Skills over MCP** (`io.modelcontextprotocol/skills`),
+//! **SEP-1865 `ui://` MCP Apps**, Antigravity side-pane/sidebar entrypoints,
 //! `specter://` project resources, and workflow prompts.
 
 mod handler;
 pub mod params;
 pub mod params_enterprise;
+pub mod skills;
 mod tools_enterprise;
 mod tools_impl;
 
@@ -20,9 +22,10 @@ use params_enterprise::{
 
 use params::{
     ApproveGateParams, CreateProjectParams, GenerateStageParams, OpenGatePaneParams,
-    OpenScorePaneParams, PlanDbMigrationParams, PolicyEvaluateParams, ProjectIdParams,
-    RecordCommitProvenanceParams, ScanRepoParams, SyncGitHubParams, SyncLinearParams,
-    VerifyEnvelopeParams, gate_inline_meta, gate_pane_meta, score_inline_meta, score_pane_meta,
+    OpenScorePaneParams, OpenSkillsPaneParams, PlanDbMigrationParams, PolicyEvaluateParams,
+    ProjectIdParams, ReadSkillParams, RecordCommitProvenanceParams, ScanRepoParams,
+    SyncGitHubParams, SyncLinearParams, VerifyEnvelopeParams, gate_inline_meta, gate_pane_meta,
+    score_inline_meta, score_pane_meta, skills_pane_meta,
 };
 use rmcp::{
     ErrorData as McpError, ServiceExt,
@@ -51,6 +54,7 @@ use uuid::Uuid;
 
 pub const UI_PIPELINE_GATE_URI: &str = "ui://specter/pipeline-gate.html";
 pub const UI_SPECTERSCORE_URI: &str = "ui://specter/specterscore.html";
+pub const UI_SKILLS_EXPLORER_URI: &str = "ui://specter/skills-explorer.html";
 pub const MCP_APP_MIME: &str = "text/html;profile=mcp-app";
 
 /// Load an MCP App single-file HTML bundle from `apps/mcp-apps/dist/` (or `SPECTER_MCP_APPS_DIR`).
@@ -114,6 +118,7 @@ impl SpecterMcpState {
 #[derive(Clone)]
 pub struct SpecterMcpServer {
     pub(crate) state: Arc<SpecterMcpState>,
+    pub(crate) skills: Arc<skills::SpecterSkillStore>,
     #[allow(dead_code)]
     pub(crate) tool_router: ToolRouter<Self>,
 }
@@ -122,6 +127,7 @@ impl std::fmt::Debug for SpecterMcpServer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SpecterMcpServer")
             .field("state", &self.state)
+            .field("skills", &self.skills.source_label())
             .finish()
     }
 }
@@ -131,6 +137,7 @@ impl SpecterMcpServer {
     pub fn new(state: SpecterMcpState) -> Self {
         Self {
             state: Arc::new(state),
+            skills: Arc::new(skills::SpecterSkillStore::load_default()),
             tool_router: Self::tool_router(),
         }
     }
@@ -166,6 +173,26 @@ impl SpecterMcpServer {
         Parameters(p): Parameters<OpenScorePaneParams>,
     ) -> Result<CallToolResult, McpError> {
         self.handle_open_score_pane(p).await
+    }
+
+    #[tool(
+        title = "Specter Skills",
+        description = "Open the interactive Specter Skills Explorer MCP App (SEP-2640 skills & SHA-256 manifests).",
+        meta = skills_pane_meta()
+    )]
+    async fn specter_open_skills_pane(
+        &self,
+        Parameters(p): Parameters<OpenSkillsPaneParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.handle_open_skills_pane(p).await
+    }
+
+    #[tool(description = "Read a SEP-2640 skill file (`skill://...`) and return its verified SHA-256 digest and size.")]
+    async fn specter_read_skill(
+        &self,
+        Parameters(p): Parameters<ReadSkillParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.handle_read_skill(p).await
     }
 
     #[tool(

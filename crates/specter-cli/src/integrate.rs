@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 const FALLBACK_EXE: &str = "E:/Projects/specter/target/release/specter.exe";
 const DEFAULT_APPS_DIR: &str = "E:/Projects/specter/apps/mcp-apps/dist";
+const DEFAULT_SKILLS_DIR: &str = "E:/Projects/specter/skills";
 const DEFAULT_DB_URL: &str = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter";
 
 pub(crate) fn resolved_exe() -> String {
@@ -109,7 +110,7 @@ fn merge_toml_server(path: &Path, exe: &str, dry_run: bool) -> Result<()> {
         return Ok(());
     }
     let block = format!(
-        "\n[mcp_servers.specter]\ncommand = \"{exe}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\nDATABASE_URL = \"{DEFAULT_DB_URL}\"\nSPECTER_MCP_APPS_DIR = \"{DEFAULT_APPS_DIR}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
+        "\n[mcp_servers.specter]\ncommand = \"{exe}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\nDATABASE_URL = \"{DEFAULT_DB_URL}\"\nSPECTER_MCP_APPS_DIR = \"{DEFAULT_APPS_DIR}\"\nSPECTER_SKILLS_DIR = \"{DEFAULT_SKILLS_DIR}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
     );
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -142,7 +143,7 @@ fn merge_hermes_yaml(path: &Path, exe: &str, dry_run: bool) -> Result<()> {
         return Ok(());
     }
     let block = format!(
-        "  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+        "  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_SKILLS_DIR: \"{DEFAULT_SKILLS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
     );
     let mut updated = String::new();
     let mut inserted = false;
@@ -193,7 +194,7 @@ fn write_continue_yaml(path: &Path, exe: &str, dry_run: bool) -> Result<()> {
     }
     backup_file(path)?;
     let content = format!(
-        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_SKILLS_DIR: \"{DEFAULT_SKILLS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
     );
     std::fs::write(path, content)?;
     println!("Updated {} (Continue schema v1 mcpServers)", path.display());
@@ -215,6 +216,7 @@ pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
     let env_obj = json!({
         "DATABASE_URL": DEFAULT_DB_URL,
         "SPECTER_MCP_APPS_DIR": DEFAULT_APPS_DIR,
+        "SPECTER_SKILLS_DIR": DEFAULT_SKILLS_DIR,
         "SPECTER_PERSONAL_MODE": "true"
     });
     let std_entry = json!({ "command": exe, "args": ["mcp"], "env": env_obj });

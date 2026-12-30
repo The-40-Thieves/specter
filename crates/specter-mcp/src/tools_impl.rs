@@ -2,8 +2,8 @@
 
 use crate::params::{
     ApproveGateParams, GenerateStageParams, OpenGatePaneParams, OpenScorePaneParams,
-    RecordCommitProvenanceParams, ScanRepoParams, SyncGitHubParams, SyncLinearParams,
-    gate_inline_meta, score_inline_meta,
+    OpenSkillsPaneParams, ReadSkillParams, RecordCommitProvenanceParams, ScanRepoParams,
+    SyncGitHubParams, SyncLinearParams, gate_inline_meta, score_inline_meta, skills_inline_meta,
 };
 use crate::SpecterMcpServer;
 use rmcp::{
@@ -76,6 +76,66 @@ impl SpecterMcpServer {
         let mut res = CallToolResult::success(vec![ContentBlock::text(text)]);
         res.structured_content = Some(sc);
         res.meta = Some(score_inline_meta());
+        Ok(res)
+    }
+
+    pub(crate) async fn handle_open_skills_pane(
+        &self,
+        p: OpenSkillsPaneParams,
+    ) -> Result<CallToolResult, McpError> {
+        let mut sc = self.skills.skills_payload_json();
+        if let Some(uri) = p.uri.as_deref()
+            && let Some(read_res) = self.skills.read_resource(uri)
+            && let Some(rmcp::model::ResourceContents::TextResourceContents { text, .. }) =
+                read_res.contents.first()
+            && let Some(obj) = sc.as_object_mut()
+        {
+            obj.insert("selected_uri".into(), json!(uri));
+            obj.insert("selected_content".into(), json!(text));
+        }
+        let count = sc
+            .get("skills")
+            .and_then(|v| v.as_array())
+            .map_or(0, Vec::len);
+        let mut res = CallToolResult::success(vec![ContentBlock::text(format!(
+            "Opened Specter Skills Explorer ({count} SEP-2640 skills, source={}).",
+            self.skills.source_label()
+        ))]);
+        res.structured_content = Some(sc);
+        res.meta = Some(skills_inline_meta());
+        Ok(res)
+    }
+
+    pub(crate) async fn handle_read_skill(
+        &self,
+        p: ReadSkillParams,
+    ) -> Result<CallToolResult, McpError> {
+        let read_res = self
+            .skills
+            .read_resource(&p.uri)
+            .ok_or_else(|| McpError::resource_not_found(format!("unknown skill resource {}", p.uri), None))?;
+        let Some(rmcp::model::ResourceContents::TextResourceContents { text, .. }) =
+            read_res.contents.first()
+        else {
+            return Err(McpError::internal_error("skill resource is not UTF-8 text", None));
+        };
+        let manifest = self.skills.file_manifest_entry(&p.uri);
+        let (digest, size, verified) = match &manifest {
+            Some(entry) => (
+                Some(entry.digest.clone()),
+                Some(entry.size),
+                entry.verify(text.as_bytes()).is_ok(),
+            ),
+            None => (None, Some(text.len() as u64), false),
+        };
+        let mut res = CallToolResult::success(vec![ContentBlock::text(text.clone())]);
+        res.structured_content = Some(json!({
+            "uri": p.uri,
+            "content": text,
+            "digest": digest,
+            "size": size,
+            "verified": verified,
+        }));
         Ok(res)
     }
 

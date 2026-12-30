@@ -1,6 +1,6 @@
 //! Tool parameter schemas and SEP-1865 MCP App `_meta` helpers for `specter-mcp`.
 
-use crate::{UI_PIPELINE_GATE_URI, UI_SPECTERSCORE_URI};
+use crate::{UI_PIPELINE_GATE_URI, UI_SKILLS_EXPLORER_URI, UI_SPECTERSCORE_URI};
 use rmcp::model::MetaObject;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -98,6 +98,50 @@ pub struct OpenGatePaneParams {
 pub struct OpenScorePaneParams {
     /// Optional repository path to scan immediately.
     pub path: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct OpenSkillsPaneParams {
+    /// Optional `skill://` URI to pre-select and read immediately.
+    pub uri: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReadSkillParams {
+    /// `skill://` URI of the skill file to read (e.g. `skill://specter-delivery/SKILL.md`).
+    pub uri: String,
+}
+
+/// Resource-level `_meta.ui` disabling the default iframe border on MCP App views.
+#[must_use]
+pub fn app_resource_meta() -> MetaObject {
+    let mut meta = MetaObject::new();
+    meta.insert("ui".into(), json!({ "prefersBorder": false }));
+    meta
+}
+
+/// Inline `_meta.ui` pointing at `ui://specter/skills-explorer.html`.
+#[must_use]
+pub fn skills_inline_meta() -> MetaObject {
+    let mut meta = MetaObject::new();
+    meta.insert("ui".into(), json!({ "resourceUri": UI_SKILLS_EXPLORER_URI }));
+    meta
+}
+
+/// Entrypoint `_meta` exposing Specter Skills Explorer in Antigravity's side pane and sidebar.
+#[must_use]
+pub fn skills_pane_meta() -> MetaObject {
+    let mut meta = skills_inline_meta();
+    meta.insert(
+        "com.google.antigravity/ui".into(),
+        json!({
+            "entrypoints": [
+                { "type": "aux_pane", "title": "Specter Skills" },
+                { "type": "global", "title": "Specter Skills" }
+            ]
+        }),
+    );
+    meta
 }
 
 /// Inline `_meta.ui` pointing at `ui://specter/pipeline-gate.html`.

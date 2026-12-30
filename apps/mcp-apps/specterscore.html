@@ -31,6 +31,10 @@
       .muted { color: var(--muted); font-size: 12px; }
       table { width: 100%; border-collapse: collapse; font-size: 12px; }
       th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+      .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+      .btn { background: #58a6ff; color: #0d1117; border: 0; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+      .btn.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+      .btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     </style>
   </head>
   <body>

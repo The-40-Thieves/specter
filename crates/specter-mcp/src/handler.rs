@@ -2,35 +2,46 @@
 //! `specter://projects/{id}/*` live resources, and workflow prompts.
 
 use crate::{
-    MCP_APP_MIME, SpecterMcpServer, UI_PIPELINE_GATE_URI, UI_SPECTERSCORE_URI, load_mcp_app_html,
+    MCP_APP_MIME, SpecterMcpServer, UI_PIPELINE_GATE_URI, UI_SKILLS_EXPLORER_URI,
+    UI_SPECTERSCORE_URI, load_mcp_app_html, params::app_resource_meta,
 };
 use rmcp::{
     ErrorData as McpError, RoleServer,
     handler::server::ServerHandler,
     model::{
-        ContentBlock, GetPromptRequestParams, GetPromptResponse, GetPromptResult,
-        ListPromptsResult, ListResourcesResult, PaginatedRequestParams, Prompt, PromptArgument,
-        PromptMessage, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
-        Resource, ResourceContents, Role, ServerCapabilities, ServerConfig,
+        ContentBlock, ExtensionCapabilities, GetPromptRequestParams, GetPromptResponse,
+        GetPromptResult, GetSkillRequestParams, GetSkillResult, JsonObject, ListPromptsResult,
+        ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult, PaginatedRequestParams,
+        Prompt, PromptArgument, PromptMessage, ReadResourceDirectoryRequestParams,
+        ReadResourceDirectoryResult, ReadResourceRequestParams, ReadResourceResponse,
+        ReadResourceResult, Resource, ResourceContents, ResourceTemplate, Role, ServerCapabilities,
+        ServerConfig,
     },
     service::RequestContext,
     tool_handler,
 };
+use serde_json::json;
 use specter_core::compile_app_context;
 use uuid::Uuid;
+
+pub const UI_EXTENSION_ID: &str = "io.modelcontextprotocol/ui";
 
 #[tool_handler]
 impl ServerHandler for SpecterMcpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_resources()
-                .enable_prompts()
-                .build(),
-        )
-        .with_instructions(
-            "Specter is an enterprise spec-first AI software factory. Read approved App Context before implementing, evaluate Regorus policy gates, sign approvals with Ed25519 DSSE, and record delivery provenance linking stories to commits.",
+        let mut caps = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .enable_prompts()
+            .enable_skills_with_directory_read()
+            .build();
+        let mut ui_settings = JsonObject::new();
+        ui_settings.insert("mimeTypes".into(), json!([MCP_APP_MIME]));
+        caps.extensions
+            .get_or_insert_with(ExtensionCapabilities::new)
+            .insert(UI_EXTENSION_ID.to_string(), ui_settings);
+        ServerConfig::new(caps).with_instructions(
+            "Specter is an enterprise spec-first AI software factory. Discover SEP-2640 skills (`skills/list` / `skills/get`), read approved App Context before implementing, evaluate Regorus policy gates, sign approvals with Ed25519 DSSE, and record delivery provenance linking stories to commits.",
         )
     }
 
@@ -39,17 +50,67 @@ impl ServerHandler for SpecterMcpServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
-        let items = vec![
+        let mut items = vec![
             Resource::new(UI_PIPELINE_GATE_URI, "pipeline-gate")
                 .with_title("Specter Pipeline Gate")
                 .with_description("Interactive MCP App for architecture trade-offs, Regorus verdicts, and Ed25519 gate approvals.")
-                .with_mime_type(MCP_APP_MIME),
+                .with_mime_type(MCP_APP_MIME)
+                .with_meta(app_resource_meta()),
             Resource::new(UI_SPECTERSCORE_URI, "specterscore")
                 .with_title("SpecterScore™ Explorer")
                 .with_description("Interactive MCP App for 8-dimension tree-sitter codebase health and NIST CSF grading.")
-                .with_mime_type(MCP_APP_MIME),
+                .with_mime_type(MCP_APP_MIME)
+                .with_meta(app_resource_meta()),
+            Resource::new(UI_SKILLS_EXPLORER_URI, "skills-explorer")
+                .with_title("Specter Skills Explorer")
+                .with_description("Interactive MCP App for SEP-2640 Skills over MCP manifests, SHA-256 verification, and on-demand skill loading.")
+                .with_mime_type(MCP_APP_MIME)
+                .with_meta(app_resource_meta()),
         ];
+        items.extend(self.skills.resources());
         Ok(ListResourcesResult::with_all_items(items))
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, McpError> {
+        let templates = vec![
+            ResourceTemplate::new("skill://{skill}/{path}", "skill-file")
+                .with_title("Specter Skill File")
+                .with_description("Read SKILL.md or supporting references served under the SEP-2640 Skills extension.")
+                .with_mime_type("text/markdown"),
+            ResourceTemplate::new("specter://projects/{project_id}/{resource}", "project-resource")
+                .with_title("Specter Project Resource")
+                .with_description("Live JSON resource for `context`, `rtm`, or `ledger` of a Specter project.")
+                .with_mime_type("application/json"),
+        ];
+        Ok(ListResourceTemplatesResult::with_all_items(templates))
+    }
+
+    async fn list_skills(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, McpError> {
+        Ok(self.skills.list_skills())
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, McpError> {
+        self.skills.get_skill(&request.uri)
+    }
+
+    async fn read_resource_directory(
+        &self,
+        request: ReadResourceDirectoryRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceDirectoryResult, McpError> {
+        self.skills.read_resource_directory(&request.uri)
     }
 
     async fn read_resource(
@@ -71,6 +132,20 @@ impl ServerHandler for SpecterMcpServer {
                 ResourceContents::text(html, uri).with_mime_type(MCP_APP_MIME),
             ])
             .into());
+        }
+        if uri == UI_SKILLS_EXPLORER_URI {
+            let html = load_mcp_app_html("skills-explorer.html");
+            return Ok(ReadResourceResult::new(vec![
+                ResourceContents::text(html, uri).with_mime_type(MCP_APP_MIME),
+            ])
+            .into());
+        }
+        if uri.starts_with("skill://") {
+            return self
+                .skills
+                .read_resource(uri)
+                .map(Into::into)
+                .ok_or_else(|| McpError::resource_not_found(format!("unknown skill resource {uri}"), None));
         }
         if let Some(rest) = uri.strip_prefix("specter://projects/") {
             let mut parts = rest.splitn(2, '/');
@@ -186,18 +261,31 @@ mod tests {
 
     #[test]
     fn mcp_app_fallback_html_is_valid() {
-        let html = load_mcp_app_html("pipeline-gate.html");
-        assert!(html.to_ascii_lowercase().contains("<!doctype html>"));
-        let html2 = load_mcp_app_html("specterscore.html");
-        assert!(html2.to_ascii_lowercase().contains("<!doctype html>"));
+        for name in ["pipeline-gate.html", "specterscore.html", "skills-explorer.html"] {
+            let html = load_mcp_app_html(name);
+            assert!(html.to_ascii_lowercase().contains("<!doctype html>"), "{name}");
+        }
     }
 
     #[test]
-    fn server_config_advertises_tools_resources_and_prompts() {
+    fn server_config_advertises_tools_resources_prompts_skills_and_ui() {
         let srv = SpecterMcpServer::new(SpecterMcpState::standalone());
         let info = srv.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.resources.is_some());
         assert!(info.capabilities.prompts.is_some());
+        assert!(
+            info.capabilities
+                .skills()
+                .is_some_and(|s| s.directory_read),
+            "must advertise SEP-2640 skills with directoryRead"
+        );
+        assert!(
+            info.capabilities
+                .extensions
+                .as_ref()
+                .is_some_and(|ext| ext.contains_key(UI_EXTENSION_ID)),
+            "must advertise io.modelcontextprotocol/ui extension"
+        );
     }
 }

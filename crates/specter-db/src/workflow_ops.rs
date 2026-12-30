@@ -36,6 +36,9 @@ pub struct NewRoadmapItem<'a> {
 }
 
 impl SpecterDb {
+    /// Upsert by project and code. Replanning updates scheduling inputs and acceptance criteria
+    /// while preserving the existing execution status and original artifact association.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_work_order(
         &self,
         ctx: &TenantContext,
@@ -68,6 +71,8 @@ impl SpecterDb {
         Ok(map_work_order(&row))
     }
 
+    /// Read work orders by execution layer, then code, for deterministic batch planning.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_work_orders(
         &self,
         ctx: &TenantContext,
@@ -84,6 +89,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_work_order).collect())
     }
 
+    /// Update progress and any supplied delivery references. Omitted references keep their current values.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn update_work_order_status(
         &self,
         ctx: &TenantContext,
@@ -114,6 +121,9 @@ impl SpecterDb {
         Ok(map_work_order(&row))
     }
 
+    /// Store the caller's canonical digest and snapshot with an optional fork parent.
+    /// The snapshot and its audit event commit together.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_app_context_snapshot(
         &self,
         ctx: &TenantContext,
@@ -151,6 +161,8 @@ impl SpecterDb {
         Ok(map_snapshot(&row))
     }
 
+    /// Read project snapshots by descending creation time, independently of their semantic versions.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_app_context_snapshots(
         &self,
         ctx: &TenantContext,
@@ -167,6 +179,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_snapshot).collect())
     }
 
+    /// Load a saved snapshot by ID for inspection or use as a fork parent.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_app_context_snapshot(
         &self,
         ctx: &TenantContext,
@@ -182,6 +196,8 @@ impl SpecterDb {
         Ok(map_snapshot(&row))
     }
 
+    /// Attach a comment to one section of an artifact revision under the current actor.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_section_comment(
         &self,
         ctx: &TenantContext,
@@ -209,6 +225,8 @@ impl SpecterDb {
         Ok(map_comment(&row))
     }
 
+    /// Return the full discussion in creation order, including resolved comments.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_section_comments(
         &self,
         ctx: &TenantContext,
@@ -225,6 +243,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_comment).collect())
     }
 
+    /// Set the resolution flag explicitly so callers can also reopen a discussion.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn resolve_section_comment(
         &self,
         ctx: &TenantContext,
@@ -243,6 +263,8 @@ impl SpecterDb {
         Ok(map_comment(&row))
     }
 
+    /// Create a named planning horizon for the tenant and supplied calendar year.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_roadmap(
         &self,
         ctx: &TenantContext,
@@ -266,6 +288,8 @@ impl SpecterDb {
         Ok(map_roadmap(&row))
     }
 
+    /// List the latest planning years first, with the newest roadmap first within a year.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_roadmaps(&self, ctx: &TenantContext) -> Result<Vec<Roadmap>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM roadmaps ORDER BY year DESC, created_at DESC")
@@ -275,6 +299,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_roadmap).collect())
     }
 
+    /// Record a quarterly initiative with its dependency list and optional project link.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_roadmap_item(
         &self,
         ctx: &TenantContext,
@@ -300,6 +326,8 @@ impl SpecterDb {
         Ok(map_roadmap_item(&row))
     }
 
+    /// Order initiatives by quarter and then creation time for the roadmap grid.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_roadmap_items(
         &self,
         ctx: &TenantContext,

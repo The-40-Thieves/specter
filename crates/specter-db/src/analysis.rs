@@ -7,7 +7,9 @@ use sqlx::Row;
 use uuid::Uuid;
 
 impl SpecterDb {
+    /// Persist the scan and its audit entry together. The caller supplies the score and dimension breakdown.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_repo_scan(
         &self,
         ctx: &TenantContext,
@@ -58,6 +60,8 @@ impl SpecterDb {
         Ok(scan)
     }
 
+    /// Return up to 50 scans, newest first. The comparison view uses the first two records.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_repo_scans(
         &self,
         ctx: &TenantContext,
@@ -75,7 +79,9 @@ impl SpecterDb {
         Ok(rows.iter().map(map_repo_scan_row).collect())
     }
 
+    /// Save the proposed DDL and rollback script alongside the source analysis for later review.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_db_migration_plan(
         &self,
         ctx: &TenantContext,
@@ -123,6 +129,8 @@ impl SpecterDb {
         Ok(plan)
     }
 
+    /// Attach the rehearsal result to the existing plan and audit the change in the same transaction.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn update_db_dry_run(
         &self,
         ctx: &TenantContext,
@@ -162,6 +170,8 @@ impl SpecterDb {
         Ok(plan)
     }
 
+    /// Load the saved plan by ID, including any earlier rehearsal receipt.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_db_migration_plan(
         &self,
         ctx: &TenantContext,
@@ -180,6 +190,8 @@ impl SpecterDb {
         Ok(map_db_plan_row(&row))
     }
 
+    /// Read the 50 most recent plans for a project, ordered by creation time.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_db_migration_plans(
         &self,
         ctx: &TenantContext,
@@ -197,7 +209,9 @@ impl SpecterDb {
         Ok(rows.iter().map(map_db_plan_row).collect())
     }
 
+    /// Record usage, latency in milliseconds and content digests. Callers supply the digests rather than raw prompts.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_llm_invocation(
         &self,
         ctx: &TenantContext,

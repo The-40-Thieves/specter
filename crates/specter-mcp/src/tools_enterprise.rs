@@ -24,6 +24,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 impl SpecterMcpServer {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_code_graph(&self, p: CodeGraphParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
         let valid_target = match validate_workspace_dir(Path::new(&target)) {
@@ -127,6 +128,7 @@ impl SpecterMcpServer {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_run_coding_agent(&self, p: RunCodingAgentParams) -> String {
         let raw_repo = p.repo_path.unwrap_or_else(|| ".".into());
         let valid_repo = match validate_workspace_dir(Path::new(&raw_repo)) {
@@ -223,6 +225,7 @@ impl SpecterMcpServer {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_sync_connector(&self, p: SyncConnectorParams) -> String {
         let provider = p.provider.trim().to_ascii_lowercase();
         let summary = p.title.as_deref().unwrap_or("Specter notification");
@@ -265,6 +268,7 @@ impl SpecterMcpServer {
         json!({ "ok": true, "provider": out.provider, "external_id": out.external_id, "external_url": out.external_url, "status": out.status }).to_string()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_symbol_graph(&self, p: SymbolGraphParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
         let valid_target = match validate_workspace_dir(Path::new(&target)) {

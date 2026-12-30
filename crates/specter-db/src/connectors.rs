@@ -20,6 +20,9 @@ pub struct ConnectorConfigRow {
 }
 
 impl SpecterDb {
+    /// Replace a provider's configuration, enabled flag and secret reference together.
+    /// Passing no secret reference clears any previously stored reference.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn upsert_connector_config(
         &self,
         ctx: &TenantContext,
@@ -47,6 +50,8 @@ impl SpecterDb {
         Ok(map_connector_row(&row))
     }
 
+    /// Read all configured providers alphabetically, including disabled integrations.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_connector_configs(
         &self,
         ctx: &TenantContext,
@@ -62,7 +67,10 @@ impl SpecterDb {
         Ok(rows.iter().map(map_connector_row).collect())
     }
 
+    /// Refresh a link keyed by tenant, provider and external ID.
+    /// On repeat syncs the original project stays attached while the artifact and remote metadata can change.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_external_link(
         &self,
         ctx: &TenantContext,
@@ -107,6 +115,8 @@ impl SpecterDb {
         Ok(link)
     }
 
+    /// Return up to 100 links for the project in descending order of last sync.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_external_links(
         &self,
         ctx: &TenantContext,

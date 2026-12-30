@@ -23,7 +23,9 @@ pub struct NewAgentRun<'a> {
 }
 
 impl SpecterDb {
+    /// Register or update an MCP server by tenant and slug without creating a second catalog entry.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn upsert_mcp_catalog_entry(
         &self,
         ctx: &TenantContext,
@@ -57,6 +59,8 @@ impl SpecterDb {
         Ok(map_mcp_entry(&row))
     }
 
+    /// Read tenant registrations in reverse creation order, excluding any virtual entries added by the API.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_mcp_catalog(
         &self,
         ctx: &TenantContext,
@@ -69,6 +73,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_mcp_entry).collect())
     }
 
+    /// Register an agent by slug or refresh its discovery metadata.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn upsert_a2a_agent(
         &self,
         ctx: &TenantContext,
@@ -98,6 +104,8 @@ impl SpecterDb {
         Ok(map_a2a(&row))
     }
 
+    /// Read registered agents in reverse creation order without contacting their remote endpoints.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_a2a_agents(&self, ctx: &TenantContext) -> Result<Vec<A2aAgent>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM a2a_agents ORDER BY created_at DESC")
@@ -107,6 +115,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_a2a).collect())
     }
 
+    /// Save a completed execution summary, including optional work order and delivery references.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_agent_run(
         &self,
         ctx: &TenantContext,
@@ -135,6 +145,8 @@ impl SpecterDb {
         Ok(map_agent_run(&row))
     }
 
+    /// Read the latest run records across the tenant, capped at 200 rows.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_agent_runs(
         &self,
         ctx: &TenantContext,
@@ -149,6 +161,9 @@ impl SpecterDb {
         Ok(rows.iter().map(map_agent_run).collect())
     }
 
+    /// Aggregate visible delivery activity and model usage in one tenant transaction.
+    /// Saved hours are estimates based on artifact and completed work order counts.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_insights_summary(&self, ctx: &TenantContext) -> Result<Value, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")

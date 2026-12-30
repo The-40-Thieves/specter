@@ -10,7 +10,9 @@ use sqlx::Row;
 use uuid::Uuid;
 
 impl SpecterDb {
+    /// Store the policy result and a corresponding audit event in the same transaction.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_policy_evaluation(
         &self,
         ctx: &TenantContext,
@@ -70,7 +72,10 @@ impl SpecterDb {
         Ok(eval)
     }
 
+    /// Persist the signed decision, update the artifact status and append its audit record atomically.
+    /// The caller supplies the completed decision and attestation after evaluating the gate.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_gate_approval(
         &self,
         ctx: &TenantContext,
@@ -136,6 +141,8 @@ impl SpecterDb {
         Ok(approval)
     }
 
+    /// Return the 100 most recent decisions for the project across all stages.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_gate_approvals(
         &self,
         ctx: &TenantContext,
@@ -153,6 +160,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_gate_row).collect())
     }
 
+    /// Save the actor's credential and record the registration in the tenant audit ledger.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn register_passkey(
         &self,
         ctx: &TenantContext,
@@ -194,6 +203,8 @@ impl SpecterDb {
         Ok(cred)
     }
 
+    /// List the latest 100 visible credentials in order of registration, newest first.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_passkeys(
         &self,
         ctx: &TenantContext,
@@ -209,6 +220,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_passkey_row).collect())
     }
 
+    /// Look up a registered credential by its external identifier rather than the row UUID.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_passkey_by_credential_id(
         &self,
         ctx: &TenantContext,
@@ -227,6 +240,8 @@ impl SpecterDb {
         Ok(map_passkey_row(&row))
     }
 
+    /// Only advance the stored counter. Equal or smaller counts leave the row unchanged.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn bump_passkey_sign_count(
         &self,
         ctx: &TenantContext,
@@ -245,6 +260,8 @@ impl SpecterDb {
         Ok(())
     }
 
+    /// Bind a challenge to the requesting actor, artifact revision and content digest until the supplied expiry.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_hitl_challenge(
         &self,
         ctx: &TenantContext,
@@ -273,6 +290,9 @@ impl SpecterDb {
         Ok(map_challenge_row(&row))
     }
 
+    /// Claim a fresh challenge in a single conditional update.
+    /// Missing, expired and previously consumed challenges all produce a conflict.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn consume_hitl_challenge(
         &self,
         ctx: &TenantContext,

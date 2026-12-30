@@ -7,7 +7,11 @@ use sqlx::Row;
 use uuid::Uuid;
 
 impl SpecterDb {
+    /// Create a draft revision and record its lineage and audit event atomically.
+    /// Versions advance within a project and stage. Replacing an earlier revision marks
+    /// its downstream links stale and invalidates previously approved dependents.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_artifact(
         &self,
         ctx: &TenantContext,
@@ -122,6 +126,8 @@ impl SpecterDb {
         Ok(artifact)
     }
 
+    /// Group revisions by stage, newest version first within each stage.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_artifacts(
         &self,
         ctx: &TenantContext,
@@ -139,6 +145,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_artifact_row).collect())
     }
 
+    /// Fetch a specific revision by ID, even if a newer revision has since been created.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_artifact(
         &self,
         ctx: &TenantContext,
@@ -157,6 +165,8 @@ impl SpecterDb {
         Ok(map_artifact_row(&row))
     }
 
+    /// Update the selection on the existing revision and audit the choice without creating another draft.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn select_artifact_option(
         &self,
         ctx: &TenantContext,
@@ -190,6 +200,8 @@ impl SpecterDb {
         Ok(artifact)
     }
 
+    /// Return project lineage in creation order, including stale links needed for impact analysis.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_artifact_links(
         &self,
         ctx: &TenantContext,

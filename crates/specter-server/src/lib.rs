@@ -85,21 +85,15 @@ pub fn build_router(state: AppState) -> Router {
     let _ = PERSONAL_ORG_ID;
     let mcp_service = build_streamable_http_service(mcp_state);
 
-    routes::api_router(state)
+    let router = routes::api_router(state)
         .route("/metrics", axum::routing::get(metrics::metrics_prometheus))
         .route(
             "/api/v1/metrics/json",
             axum::routing::get(metrics::metrics_json),
         )
         .nest_service("/mcp", mcp_service)
-        .layer(axum::middleware::from_fn(
-            metrics::request_telemetry_middleware,
-        ))
-        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
-        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            std::time::Duration::from_secs(60),
-        ))
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024));
+    metrics::with_request_telemetry(router, std::time::Duration::from_secs(60))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
 }

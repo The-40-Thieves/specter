@@ -17,8 +17,10 @@ pub struct DryRunReceipt {
     pub error: Option<String>,
 }
 
-/// Executes `ddl` inside a rolled-back transaction scoped to the dedicated `specter_dryrun`
-/// schema so unprivileged `specter_app` never needs database-level `CREATE` and nothing persists.
+/// Rehearse DDL using the dedicated `specter_dryrun` search path, then request rollback.
+/// The receipt describes DDL execution. Cleanup failures emit a separate warning.
+/// Inspect the receipt for execution errors. Setup failures are returned directly.
+#[tracing::instrument(level = "debug", skip_all)]
 pub async fn dry_run_local_schema(db: &SpecterDb, ddl: &str) -> Result<DryRunReceipt, DbError> {
     let start = Instant::now();
     let run_id = format!("specter_dryrun_{}", Uuid::now_v7().simple());
@@ -36,7 +38,9 @@ pub async fn dry_run_local_schema(db: &SpecterDb, ddl: &str) -> Result<DryRunRec
         Err(e) => (false, Some(e.to_string())),
     };
 
-    let _ = tx.rollback().await;
+    if tx.rollback().await.is_err() {
+        tracing::warn!(run_id = %run_id, "local rehearsal rollback could not be confirmed");
+    }
 
     Ok(DryRunReceipt {
         backend: "local_ephemeral_tx".to_string(),
@@ -83,6 +87,8 @@ impl NeonBranchClient {
         })
     }
 
+    /// Provision a read-write endpoint and return its branch ID and optional connection URI.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_ephemeral_branch(
         &self,
         name: &str,
@@ -120,6 +126,8 @@ impl NeonBranchClient {
         Ok((branch_id, conn_uri))
     }
 
+    /// Request branch removal and report non-success responses to the caller.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn delete_branch(&self, branch_id: &str) -> Result<(), DbError> {
         let url = format!(
             "https://console.neon.tech/api/v2/projects/{}/branches/{}",
@@ -140,6 +148,9 @@ impl NeonBranchClient {
         Ok(())
     }
 
+    /// Execute the proposal on a temporary branch and attempt cleanup even after a failed execution.
+    /// Provisioning errors propagate directly. Execution errors are captured in the receipt.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn dry_run_migration(&self, ddl: &str) -> Result<DryRunReceipt, DbError> {
         let start = Instant::now();
         let name = format!("specter-dryrun-{}", Uuid::now_v7().simple());
@@ -166,7 +177,9 @@ impl NeonBranchClient {
         } else {
             Err("Neon returned no connection URI".into())
         };
-        let _ = self.delete_branch(&branch_id).await;
+        if self.delete_branch(&branch_id).await.is_err() {
+            tracing::warn!(branch_id = %branch_id, "temporary database branch cleanup failed");
+        }
         let (passed, error) = match outcome {
             Ok(()) => (true, None),
             Err(e) => (false, Some(e)),

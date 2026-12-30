@@ -143,6 +143,8 @@ impl SpecterMcpServer {
         Ok(res)
     }
 
+    /// Return the scan even when optional project history cannot be updated.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_scan_repo(
         &self,
         p: ScanRepoParams,
@@ -183,6 +185,7 @@ impl SpecterMcpServer {
         Ok(res)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_generate_stage(&self, p: GenerateStageParams) -> String {
         let db = match self.require_db() {
             Ok(d) => d,
@@ -249,6 +252,7 @@ impl SpecterMcpServer {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_approve_gate(
         &self,
         p: ApproveGateParams,
@@ -421,6 +425,7 @@ impl SpecterMcpServer {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_sync_github(&self, p: SyncGitHubParams) -> String {
         let db = match self.require_db() {
             Ok(d) => d,
@@ -450,6 +455,7 @@ impl SpecterMcpServer {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_sync_linear(&self, p: SyncLinearParams) -> String {
         let db = match self.require_db() {
             Ok(d) => d,

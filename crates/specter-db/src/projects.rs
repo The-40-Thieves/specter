@@ -6,6 +6,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 impl SpecterDb {
+    /// Create a project under the current organization and commit its initial audit event with it.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_project(
         &self,
         ctx: &TenantContext,
@@ -48,6 +50,8 @@ impl SpecterDb {
         Ok(project)
     }
 
+    /// Read recently updated projects first. The requested page size is clamped to 1–200.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_projects(
         &self,
         ctx: &TenantContext,
@@ -66,6 +70,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_project_row).collect())
     }
 
+    /// Return the visible project for this ID or a not-found error.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_project(
         &self,
         ctx: &TenantContext,

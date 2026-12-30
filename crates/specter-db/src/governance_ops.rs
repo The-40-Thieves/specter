@@ -50,6 +50,8 @@ pub struct NewCustomStage<'a> {
 }
 
 impl SpecterDb {
+    /// Store the supplied Markdown with its folder, priority and stage scope for context selection.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_kb_document(
         &self,
         ctx: &TenantContext,
@@ -75,6 +77,8 @@ impl SpecterDb {
         Ok(map_kb(&row))
     }
 
+    /// Read tenant documents in reverse creation order before filtering by stage or team.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_kb_documents(&self, ctx: &TenantContext) -> Result<Vec<KbDocument>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM kb_documents ORDER BY created_at DESC")
@@ -84,6 +88,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_kb).collect())
     }
 
+    /// Persist the tenant policy definition for subsequent evaluation.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_custom_policy(
         &self,
         ctx: &TenantContext,
@@ -108,6 +114,8 @@ impl SpecterDb {
         Ok(map_policy(&row))
     }
 
+    /// Return tenant policy definitions in reverse creation order, independently of built-in packs.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_custom_policies(
         &self,
         ctx: &TenantContext,
@@ -120,6 +128,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_policy).collect())
     }
 
+    /// Insert a stage or refresh its configuration by tenant and slug.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_custom_stage(
         &self,
         ctx: &TenantContext,
@@ -151,6 +161,8 @@ impl SpecterDb {
         Ok(map_stage(&row))
     }
 
+    /// Read custom stages by creation time. Apply placement rules separately to obtain pipeline order.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_custom_stages(
         &self,
         ctx: &TenantContext,
@@ -163,7 +175,9 @@ impl SpecterDb {
         Ok(rows.iter().map(map_stage).collect())
     }
 
+    /// Save a tenant template by slug. Reusing a slug updates its name and configuration.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_custom_template(
         &self,
         ctx: &TenantContext,
@@ -194,6 +208,8 @@ impl SpecterDb {
         Ok(map_template(&row))
     }
 
+    /// Read the tenant's templates, newest first. Callers can combine them with the built-in catalog.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_custom_templates(
         &self,
         ctx: &TenantContext,
@@ -206,6 +222,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_template).collect())
     }
 
+    /// Replace the tenant's model tier, access preference and feature flags as a unit.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn upsert_tenant_settings(
         &self,
         ctx: &TenantContext,
@@ -233,6 +251,9 @@ impl SpecterDb {
         Ok(map_settings(&row))
     }
 
+    /// Return stored settings or synthesize defaults without inserting a row.
+    /// For synthesized settings, the update time reflects the read time.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_tenant_settings(
         &self,
         ctx: &TenantContext,
@@ -263,6 +284,8 @@ impl SpecterDb {
         }
     }
 
+    /// Record the surface, action, digests and aggregate counts for a redaction operation.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn append_veil_log(
         &self,
         ctx: &TenantContext,
@@ -289,6 +312,8 @@ impl SpecterDb {
         Ok(map_ds_log(&row))
     }
 
+    /// Read the most recent events in descending sequence order with a limit of 1–500.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_veil_logs(
         &self,
         ctx: &TenantContext,

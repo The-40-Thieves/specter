@@ -1,6 +1,10 @@
 //! Portable PostgreSQL 17 multi-tenant repository layer with transaction-local
 //! `FORCE ROW LEVEL SECURITY` (`set_config(..., true)` — safe with PgBouncer,
 //! Neon Pooler, and Supabase Supavisor in Transaction Mode).
+//!
+//! Enable `specter_db=debug` to time repository calls and nested transaction setup.
+//! Spans use operation names only. Keep arguments and return values out of the
+//! trace because they can include connection URLs, tenant data and document text.
 
 mod analysis;
 mod artifacts;
@@ -51,6 +55,8 @@ pub enum DbError {
     External(String),
 }
 
+/// A clone shares the same connection pool. Each tenant operation establishes
+/// its own transaction context before issuing queries.
 #[derive(Clone)]
 pub struct SpecterDb {
     pool: PgPool,
@@ -63,6 +69,8 @@ impl std::fmt::Debug for SpecterDb {
 }
 
 impl SpecterDb {
+    /// Open a pool with a ten-second acquisition timeout. The URL selects the database role for every connection.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, DbError> {
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
@@ -72,12 +80,16 @@ impl SpecterDb {
         Ok(Self { pool })
     }
 
+    /// Access the underlying pool for operations such as migration rehearsals.
+    /// Use [`Self::begin_tenant_tx`] for queries that depend on tenant identity.
     #[must_use]
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
 
     /// Run portable SQL migrations (typically executed with `DATABASE_ADMIN_URL`).
+    /// The SQL files are embedded at build time. Rebuild the binary after adding a migration.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn run_migrations(&self) -> Result<(), DbError> {
         sqlx::migrate!("../../db/migrations")
             .run(&self.pool)
@@ -87,6 +99,8 @@ impl SpecterDb {
 
     /// Begin a transaction and bind tenant identity via transaction-local `set_config`.
     /// Automatically clears on COMMIT/ROLLBACK so pooled connections never leak tenant state.
+    /// Use the returned transaction for every statement in the operation, including its audit entry.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn begin_tenant_tx(
         &self,
         ctx: &TenantContext,
@@ -105,12 +119,16 @@ impl SpecterDb {
         Ok(tx)
     }
 
+    /// Probe the pool with a single round trip without requiring a tenant context.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn health_check(&self) -> Result<(), DbError> {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
     }
 
     /// Ensure an organization row exists (admin operation for SaaS onboarding / tests).
+    /// An existing ID keeps its original slug, display name and plan.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn ensure_org_admin(
         &self,
         id: Uuid,
@@ -133,6 +151,8 @@ impl SpecterDb {
     }
 
     /// Append a hash-chained immutable event to `audit_ledger` inside an active tenant transaction.
+    /// The caller owns the commit, so the data change and its audit record can roll back together.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn append_audit_tx(
         tx: &mut Transaction<'_, Postgres>,
         ctx: &TenantContext,
@@ -168,6 +188,8 @@ impl SpecterDb {
     }
 
     /// Convenience helper to append a single hash-chained audit event in its own tenant tx.
+    /// For events that must commit alongside a data change, use [`Self::append_audit_tx`].
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn append_audit_event(
         &self,
         ctx: &TenantContext,
@@ -182,6 +204,8 @@ impl SpecterDb {
         Ok(entry)
     }
 
+    /// Read the earliest visible entries in sequence order. The limit is clamped to 1–500.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_audit_ledger(
         &self,
         ctx: &TenantContext,
@@ -200,6 +224,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_audit_row).collect())
     }
 
+    /// Load the complete visible chain in sequence order and release the transaction before verification.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn verify_audit_ledger(
         &self,
         ctx: &TenantContext,

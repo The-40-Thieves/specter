@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, PoisonError, RwLock};
 use tokio::task::JoinHandle;
+use tracing::Instrument;
 use uuid::Uuid;
 
 const MAX_TASKS: usize = 256;
@@ -69,6 +70,8 @@ impl SpecterTaskStore {
     }
 
     /// Spawn an async MCP tool execution and return the SEP-2663 seed task handle.
+    /// The task ID links the asynchronous work to later polls and cancellation.
+    /// A terminal state always wins over a late result from the worker.
     pub fn spawn_tool_task<F>(&self, label: &str, work: F) -> CreateTaskResult
     where
         F: Future<Output = Result<CallToolResult, McpError>> + Send + 'static,
@@ -109,8 +112,10 @@ impl SpecterTaskStore {
         let store = Arc::clone(&self.inner);
         let id_for_task = task_id.clone();
         let label_owned = label.to_string();
+        // Capture the dispatch context before crossing the Tokio task boundary.
+        let span = tracing::debug_span!("mcp_task", task_id = %task_id).or_current();
         let handle = tokio::spawn(async move {
-            let outcome = work.await;
+            let outcome = work.instrument(span).await;
             let mut map = store.write().unwrap_or_else(PoisonError::into_inner);
             let Some(entry) = map.get_mut(&id_for_task) else {
                 return;
@@ -132,6 +137,7 @@ impl SpecterTaskStore {
                         DetailedTask::new(updated, TaskPayload::Completed { result: result_obj });
                 }
                 Err(err) => {
+                    tracing::warn!(task_id = %id_for_task, code = err.code.0, "MCP task failed");
                     updated.status_message = Some(format!("Failed {label_owned}: {}", err.message));
                     let error_obj = json_object_from(json!({
                         "code": err.code.0,
@@ -200,6 +206,7 @@ impl SpecterTaskStore {
             updated.last_updated_at = now_iso();
             updated.status_message = Some("Cancelled by client".into());
             entry.detailed = DetailedTask::new(updated, TaskPayload::Cancelled);
+            tracing::debug!(%task_id, "MCP task cancelled");
         }
         Ok(())
     }

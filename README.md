@@ -115,7 +115,27 @@ SPECTER_E2E_DATABASE_URL="$DATABASE_URL" npm run test:e2e
 
 CI requires zero scan findings and six passing architecture rules. The endpoint rule checks path references in test files. Run the HTTP and browser suites to verify behavior. The [API router](crates/specter-server/src/routes/mod.rs) and [server setup](crates/specter-server/src/lib.rs) list the registered paths.
 
-The API exposes Prometheus counters at `/metrics` and a JSON snapshot at `/api/v1/metrics/json`. Use `specter_http_server_errors_total` for 5xx responses and `specter_http_errors_total` for combined 4xx and 5xx responses. Request logs include the matched route, latency and request ID.
+### Runtime diagnostics
+
+Use the response's `X-Request-Id` to find a request in the server logs. To investigate slow requests, enable JSON logs and debug spans for the relevant components.
+
+```bash
+export SPECTER_LOG_FORMAT=json
+export RUST_LOG=info,specter_server::metrics=debug,specter_db=debug,specter_mcp=debug
+specter serve
+```
+
+Logs go to stderr. Span close events report busy and idle time. Idle time includes time waiting for asynchronous work. Look for `begin_tenant_tx` inside a database operation to distinguish transaction setup from the rest of the call. The new database and MCP tool spans omit arguments and results. Remove the debug filters to return to normal log volume.
+
+The API exposes Prometheus metrics at `/metrics` and JSON at `/api/v1/metrics/json`. Prometheus adds the prefix `specter_http_` to these names.
+
+| Metric | Meaning |
+|---|---|
+| `requests_total`, `latency_ms_sum` | Completed responses and cumulative milliseconds until response headers. Streaming time is excluded. |
+| `errors_total`, `server_errors_total` | Combined 4xx and 5xx responses, and the 5xx subset. |
+| `gateway_timeouts_total` | HTTP 504 responses, including the server's 60-second deadline. These also count as server errors. |
+| `in_flight` | Requests waiting for response headers, including the current scrape. |
+| `cancelled_total` | Requests dropped before a response. These do not contribute to completed response counts or average latency. |
 
 ---
 

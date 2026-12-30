@@ -7,7 +7,10 @@ use sqlx::Row;
 use uuid::Uuid;
 
 impl SpecterDb {
+    /// Link a delivery commit to its story, agent session and optional artifact.
+    /// The supplied attestation and the delivery audit entry commit together.
     #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_commit_provenance(
         &self,
         ctx: &TenantContext,
@@ -64,6 +67,8 @@ impl SpecterDb {
         Ok(rec)
     }
 
+    /// Return the latest 100 project delivery records by recording time, irrespective of Git commit dates.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_commit_provenance(
         &self,
         ctx: &TenantContext,

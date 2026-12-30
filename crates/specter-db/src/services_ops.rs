@@ -21,6 +21,8 @@ pub struct NewService<'a> {
 }
 
 impl SpecterDb {
+    /// Upsert by tenant and slug so a rename or description change preserves the team ID.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_team(
         &self,
         ctx: &TenantContext,
@@ -44,6 +46,8 @@ impl SpecterDb {
         Ok(map_team(&row))
     }
 
+    /// Return tenant teams in reverse creation order.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_teams(&self, ctx: &TenantContext) -> Result<Vec<Team>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM teams ORDER BY created_at DESC")
@@ -53,6 +57,9 @@ impl SpecterDb {
         Ok(rows.iter().map(map_team).collect())
     }
 
+    /// Upsert the service by tenant and slug. Repeated submissions refresh catalog and cost data
+    /// while retaining the original team assignment, technical spec and business profile.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_service(
         &self,
         ctx: &TenantContext,
@@ -83,6 +90,8 @@ impl SpecterDb {
         Ok(map_service(&row))
     }
 
+    /// List services newest first, converting stored monthly costs to floating-point values for the API.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_services(&self, ctx: &TenantContext) -> Result<Vec<ServiceRecord>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query(
@@ -95,6 +104,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_service).collect())
     }
 
+    /// Read one visible service by ID, including its technical specification and business profile.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_service(
         &self,
         ctx: &TenantContext,
@@ -113,6 +124,8 @@ impl SpecterDb {
         Ok(map_service(&row))
     }
 
+    /// Store a proposed Terraform configuration and cost comparison without applying it.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_infra_blueprint(
         &self,
         ctx: &TenantContext,
@@ -137,6 +150,8 @@ impl SpecterDb {
         Ok(map_infra_blueprint(&row))
     }
 
+    /// Read a service's blueprint history with the most recently created proposal first.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_infra_blueprints(
         &self,
         ctx: &TenantContext,
@@ -153,6 +168,8 @@ impl SpecterDb {
         Ok(rows.iter().map(map_infra_blueprint).collect())
     }
 
+    /// Save a service pipeline definition with its preflight data and last reported status.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_shipping_pipeline(
         &self,
         ctx: &TenantContext,
@@ -179,6 +196,8 @@ impl SpecterDb {
         Ok(map_pipeline(&row))
     }
 
+    /// List saved pipelines for one service, starting with the newest definition.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_shipping_pipelines(
         &self,
         ctx: &TenantContext,

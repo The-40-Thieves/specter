@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust:
-    name: Rust (fmt, clippy, test + Postgres 17 RLS)
+    name: Rust, PostgreSQL 17, Specter and browser tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -37,10 +37,7 @@ jobs:
         run: |
           APP_PW="$(openssl rand -hex 16)"
           echo "::add-mask::${APP_PW}"
-          psql "postgres://specter_admin@127.0.0.1:5439/specter" -f db/init/00_roles.sql
-          psql "postgres://specter_admin@127.0.0.1:5439/specter" -v app_pw="$APP_PW" <<'SQL'
-          ALTER ROLE specter_app WITH PASSWORD :'app_pw';
-          SQL
+          SPECTER_APP_PASSWORD="$APP_PW" psql -X -v ON_ERROR_STOP=1 "postgres://specter_admin@127.0.0.1:5439/specter" -f db/init/00_roles.sql
           {
             echo "DATABASE_ADMIN_URL=postgres://specter_admin@127.0.0.1:5439/specter"
             echo "DATABASE_URL=postgres://specter_app:${APP_PW}@127.0.0.1:5439/specter"
@@ -51,6 +48,24 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Workspace tests (including live RLS isolation)
         run: cargo test --workspace --locked
+      - name: Enforce Specter scan and graph rules
+        run: |
+          cargo build --locked --bin specter
+          target/debug/specter scan . --format json > "$RUNNER_TEMP/scan.json"
+          target/debug/specter graph . --format json > "$RUNNER_TEMP/graph.json"
+          jq '.findings' "$RUNNER_TEMP/scan.json"
+          jq '.architecture_rules' "$RUNNER_TEMP/graph.json"
+          jq -e '.metrics.files_scanned > 0 and (.findings | length == 0)' "$RUNNER_TEMP/scan.json"
+          jq -e '.node_count > 0 and (.architecture_rules | length == 6 and all(.status == "pass"))' "$RUNNER_TEMP/graph.json"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:web
+      - run: npx --no-install playwright install --with-deps chromium --only-shell
+      - name: Chromium project workflows
+        run: SPECTER_E2E_DATABASE_URL="$DATABASE_URL" npm run test:e2e
 
   web:
     name: Web & MCP Apps
@@ -66,3 +81,24 @@ jobs:
       - run: npm run build:mcp-apps
       - run: npm run typecheck:web
       - run: npm run build:web
+
+  containers:
+    name: Docker build (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: [server, web]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build -f Dockerfile.${{ matrix.image }} .
+
+  secrets-scan:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Scan checkout with Gitleaks 8.30.1
+        run: |
+          docker run --rm --network none -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            detect --no-git --redact

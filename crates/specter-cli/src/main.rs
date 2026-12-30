@@ -436,8 +436,12 @@ async fn main() -> Result<()> {
                 .context("DATABASE_URL must be set (see .env.example)")?;
             if let Ok(admin_url) = std::env::var("DATABASE_ADMIN_URL") {
                 let admin_db = specter_db::SpecterDb::connect(&admin_url, 2).await?;
+                let started = std::time::Instant::now();
                 admin_db.run_migrations().await?;
-                tracing::info!("applied portable Postgres migrations");
+                tracing::info!(
+                    elapsed_ms = started.elapsed().as_millis(),
+                    "applied portable Postgres migrations"
+                );
             }
             let db = specter_db::SpecterDb::connect(&db_url, 16).await?;
             let signer = if let Ok(seed_hex) = std::env::var("SPECTER_ED25519_SEED_HEX") {

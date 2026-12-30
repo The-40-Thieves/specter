@@ -281,6 +281,7 @@ pub(crate) async fn serve_mcp_app(Path(name): Path<String>) -> impl IntoResponse
     let file = match name.as_str() {
         "pipeline-gate.html" | "pipeline-gate" => "pipeline-gate.html",
         "specterscore.html" | "specterscore" => "specterscore.html",
+        "skills-explorer.html" | "skills-explorer" => "skills-explorer.html",
         _ => return (StatusCode::NOT_FOUND, "unknown MCP app").into_response(),
     };
     let html = load_mcp_app_html(file);

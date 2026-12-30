@@ -40,7 +40,7 @@ Specter pairs a **Rust deterministic core & single-binary CLI** with a **portabl
 docker compose up -d
 
 # 2. Build all 3 MCP Apps & Next.js 15 Control Plane
-npm install
+npm ci --ignore-scripts
 npm run build
 
 # 3. Run the Specter API server (applies migrations when DATABASE_ADMIN_URL is set)
@@ -53,6 +53,15 @@ npm --workspace apps/web run dev
 ```
 
 *(On Windows PowerShell, use `$env:DATABASE_ADMIN_URL = "..."` and `$env:DATABASE_URL = "..."`.)*
+
+These URLs use Compose's local development defaults. On the first start with an empty data volume, PostgreSQL creates the application role using `SPECTER_APP_PASSWORD`. Set the matching password in `DATABASE_URL` if you override it. Changing the environment after initialization does not rotate an existing role. For manual initialization, set `SPECTER_APP_PASSWORD` in the environment of `psql` and run `psql -X -v ON_ERROR_STOP=1 -f db/init/00_roles.sql` against the target database as its administrator.
+
+Both images build directly from a clean checkout. The server build compiles all three MCP apps in a separate Node stage.
+
+```bash
+docker build -f Dockerfile.server -t specter-server .
+docker build -f Dockerfile.web -t specter-web .
+```
 
 ---
 
@@ -74,7 +83,7 @@ specter integrate status                      # Validate all 14 local MCP client
 specter integrate apply --client all          # Safely register Specter MCP (backed up, BOM-free)
 specter integrate init-repo --dir .           # Scaffold AI instruction files
 specter integrate hooks --dir .               # Scaffold agent & git hooks
-specter serve --port 8080                     # Axum REST API (48 routes) + /mcp + /metrics
+specter serve --port 8080                     # Axum REST API + /mcp + /metrics
 specter mcp                                   # rmcp 3.17.1 stdio MCP server (2026-07-28)
 ```
 
@@ -88,14 +97,25 @@ specter mcp                                   # rmcp 3.17.1 stdio MCP server (20
 
 ### Verification
 
+Use a disposable PostgreSQL 17 database with the roles above. The Rust integration tests apply migrations and write test data. For the browser suite, leave the web API URL at its default and keep ports 8080 and 3101 free. Playwright starts the local API and the production web build.
+
 ```bash
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo run --locked --bin specter -- scan .
+cargo run --locked --bin specter -- graph .
+gitleaks detect --no-git --redact
 npm --workspace apps/mcp-apps run typecheck
 npm run typecheck:web
 npm run build
+npx --no-install playwright install chromium --only-shell
+SPECTER_E2E_DATABASE_URL="$DATABASE_URL" npm run test:e2e
 ```
+
+CI requires zero scan findings and six passing architecture rules. The endpoint rule checks path references in test files. Run the HTTP and browser suites to verify behavior. The [API router](crates/specter-server/src/routes/mod.rs) and [server setup](crates/specter-server/src/lib.rs) list the registered paths.
+
+The API exposes Prometheus counters at `/metrics` and a JSON snapshot at `/api/v1/metrics/json`. Use `specter_http_server_errors_total` for 5xx responses and `specter_http_errors_total` for combined 4xx and 5xx responses. Request logs include the matched route, latency and request ID.
 
 ---
 

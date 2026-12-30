@@ -3,7 +3,7 @@
 //! blast radius, 6 Architecture Rules (God Class, Circular Dep, Layer Boundary,
 //! Orphan Endpoint, Cross-Domain Coupling, Single Point of Failure), and semantic git diff.
 
-use crate::lang::walk_source_files;
+use crate::lang::{is_test_path, walk_source_files};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use specter_core::exec::{find_cli, run_command_with_timeout};
@@ -73,16 +73,36 @@ fn endpoint_regex() -> &'static Regex {
     })
 }
 
+/// Compare whole paths so a request to a child route cannot cover its parent.
+/// Placeholder names in format strings need not match the router's names.
+fn route_referenced(route: &str, requests: &BTreeSet<String>) -> bool {
+    requests.iter().any(|request| {
+        let mut parts = request.split('/');
+        route.split('/').all(|segment| {
+            parts.next().is_some_and(|value| {
+                value == segment
+                    || (segment.starts_with('{') && segment.ends_with('}') && !value.is_empty())
+            })
+        }) && parts.next().is_none()
+    })
+}
+
 /// Build the repository Code Knowledge Graph and evaluate 6 Architecture Rules.
 pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut files: BTreeMap<String, String> = BTreeMap::new();
-    let mut test_text = String::new();
+    let mut requests = BTreeSet::new();
+    let request_path =
+        Regex::new(r#"["'\x60](/(?:api|webhooks)/[^"'?\x60\s#]+)"#).expect("valid test path regex");
     let (discovered, _) = walk_source_files(&canonical, 400, 1_048_576, false);
     for (p, rel, _) in discovered {
         if let Ok(content) = std::fs::read_to_string(&p) {
-            if rel.contains("test") || rel.contains("spec") {
-                test_text.push_str(&content);
+            if is_test_path(&rel) {
+                requests.extend(
+                    request_path
+                        .captures_iter(&content)
+                        .map(|cap| cap[1].to_string()),
+                );
             }
             files.insert(rel, content);
         }
@@ -132,6 +152,9 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
                 }
             }
         }
+        if is_test_path(path) {
+            continue;
+        }
         for cap in endpoint_regex().captures_iter(content) {
             if let Some(m) = cap.get(1) {
                 endpoints.push((path.clone(), m.as_str().to_string()));
@@ -180,7 +203,6 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
         .iter()
         .filter(|n| n.degree >= 20)
         .map(|n| format!("{} (deg {})", n.id, n.degree))
-        .take(5)
         .collect();
     let cycles = detect_cycles(&adj);
     let layer_violations: Vec<String> = edges
@@ -189,25 +211,21 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
             e.from.contains("core") && (e.to.contains("server") || e.to.contains("apps/web"))
         })
         .map(|e| format!("{} -> {}", e.from, e.to))
-        .take(5)
         .collect();
     let orphan_endpoints: Vec<String> = endpoints
         .iter()
-        .filter(|(_, route)| !test_text.contains(route.as_str()))
+        .filter(|(_, route)| !route_referenced(route, &requests))
         .map(|(f, r)| format!("{r} ({f})"))
-        .take(5)
         .collect();
     let cross_domain: Vec<String> = adj
         .iter()
         .filter(|(_, outs)| outs.len() > 8)
         .map(|(f, outs)| format!("{f} ({} imports)", outs.len()))
-        .take(5)
         .collect();
     let spof: Vec<String> = nodes
         .iter()
         .filter(|n| n.blast_radius >= 20)
         .map(|n| format!("{} (blast {})", n.id, n.blast_radius))
-        .take(5)
         .collect();
 
     let rule = |id: &str, name: &str, list: Vec<String>, severe: bool| ArchitectureRuleResult {
@@ -222,7 +240,7 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
         }
         .into(),
         count: list.len(),
-        examples: list,
+        examples: list.into_iter().take(5).collect(),
     };
 
     let architecture_rules = vec![
@@ -241,7 +259,7 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
         ),
         rule(
             "ARCH-ORPHAN-ENDPOINT",
-            "Orphan API Endpoints (untested)",
+            "API paths without test references",
             orphan_endpoints,
             false,
         ),

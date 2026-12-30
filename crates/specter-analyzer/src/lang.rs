@@ -51,6 +51,22 @@ impl SourceLang {
     }
 }
 
+/// Match test directories and conventional file names, never project-name substrings.
+pub(crate) fn is_test_path(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    let mut parts = lower.rsplit(['/', '\\']);
+    let name = parts.next().unwrap_or_default();
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    parts.any(|p| matches!(p, "tests" | "test" | "__tests__" | "spec" | "specs" | "e2e"))
+        || matches!(stem, "test" | "tests" | "spec")
+        || stem.starts_with("test_")
+        || [
+            ".test", ".spec", "_test", "_tests", "_spec", "-test", "-spec",
+        ]
+        .iter()
+        .any(|suffix| stem.ends_with(suffix))
+}
+
 pub(crate) fn should_skip_rel(rel: &str) -> bool {
     rel.contains(".git/")
         || rel.contains("target/")

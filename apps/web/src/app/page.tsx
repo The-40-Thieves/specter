@@ -20,6 +20,7 @@ export default function HomePage() {
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
   const [journey, setJourney] = useState("new_build");
   const [creating, setCreating] = useState(false);
 
@@ -50,6 +51,7 @@ export default function HomePage() {
       await api.createProject({ name: name.trim(), slug: slug.trim(), description: "", journey_type: journey });
       setName("");
       setSlug("");
+      setSlugEdited(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create project");
@@ -168,7 +170,7 @@ export default function HomePage() {
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
-                if (!slug) setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
+                if (!slugEdited) setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
               }}
               className="mt-1 w-full rounded-md border border-border bg-elevated px-3 py-2 text-sm text-ink"
               placeholder="Payments Modernization"
@@ -179,7 +181,10 @@ export default function HomePage() {
             <input
               required
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => {
+                setSlugEdited(e.target.value.length > 0);
+                setSlug(e.target.value);
+              }}
               className="mt-1 w-full rounded-md border border-border bg-elevated px-3 py-2 text-sm text-ink"
               placeholder="payments-modernization"
             />

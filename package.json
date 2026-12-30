@@ -19,6 +19,7 @@
     "build:mcp-apps": "npm --workspace apps/mcp-apps run build",
     "build:web": "npm --workspace apps/web run build",
     "typecheck:web": "npm --workspace apps/web run typecheck",
+    "test:e2e": "playwright test",
     "build": "npm run build:mcp-apps && npm run build:web"
   },
   "engines": {
@@ -29,5 +30,8 @@
     "next": {
       "postcss": "8.5.35"
     }
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }

@@ -121,6 +121,21 @@ pub(crate) async fn get_knowledge_graph(
     let report = tokio::task::spawn_blocking(move || analyze_knowledge_graph(&target))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    tracing::info!(
+        nodes = report.node_count,
+        edges = report.edge_count,
+        failed_rules = report
+            .architecture_rules
+            .iter()
+            .filter(|r| r.status == "fail")
+            .count(),
+        warnings = report
+            .architecture_rules
+            .iter()
+            .filter(|r| r.status == "warn")
+            .count(),
+        "knowledge graph complete"
+    );
     Ok(Json(json!({ "graph": report })))
 }
 

@@ -41,6 +41,12 @@ pub(crate) async fn run_scan(
     require_writer(&ctx)?;
     let report = scan_repository(&PathBuf::from(&req.path))
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
+    tracing::info!(
+        files = report.metrics.files_scanned,
+        findings = report.findings.len(),
+        score = report.overall_score,
+        "repository scan complete"
+    );
     let mut metrics_val = serde_json::to_value(&report.metrics).unwrap_or(json!({}));
     if let Some(map) = metrics_val.as_object_mut() {
         map.insert("maturity_tier".into(), json!(report.maturity_tier));

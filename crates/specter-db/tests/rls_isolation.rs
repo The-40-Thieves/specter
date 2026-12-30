@@ -1,6 +1,6 @@
 //! Live PostgreSQL 17 RLS & immutability integration test.
-//! Runs against Docker Compose Postgres (`specter-postgres`) when `SPECTER_RUN_DB_TESTS=1`
-//! (or skips cleanly if Postgres is unreachable).
+//! Requires a test database. Applies migrations and writes test tenants.
+//! Uses the Compose defaults unless DATABASE_ADMIN_URL and DATABASE_URL are set.
 
 use serde_json::json;
 use specter_core::{Role, TenantContext};

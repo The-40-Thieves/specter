@@ -2,6 +2,7 @@
 
 mod analysis;
 mod connectors;
+mod diagnostics;
 mod enterprise_hub;
 mod extended_hub;
 mod governance;
@@ -256,19 +257,16 @@ pub(crate) fn api_router(state: AppState) -> Router {
             "/api/v1/settings/tenant",
             get(enterprise_hub::get_tenant_settings).post(enterprise_hub::update_tenant_settings),
         )
-        .route("/api/v1/veil/logs", get(enterprise_hub::list_veil_logs))
-        .route("/api/v1/veil/inspect", post(enterprise_hub::inspect_veil))
-        .route(
-            "/api/v1/analytics/insights",
-            get(enterprise_hub::get_insights),
-        )
+        .route("/api/v1/veil/logs", get(diagnostics::list_veil_logs))
+        .route("/api/v1/veil/inspect", post(diagnostics::inspect_veil))
+        .route("/api/v1/analytics/insights", get(diagnostics::get_insights))
         .route(
             "/api/v1/connectors/catalog",
-            get(enterprise_hub::get_connector_catalog),
+            get(diagnostics::get_connector_catalog),
         )
         .route(
             "/api/v1/integrations/ide-configs",
-            get(enterprise_hub::get_ide_configs),
+            get(diagnostics::get_ide_configs),
         )
         // Virtual MCP Gateway (vMCP), Symbol Graph (+SCIP), Refactoring Recipes & agent-decision/v0.1
         .route("/api/v1/vmcp/servers", get(vmcp_routes::list_vmcp_servers))

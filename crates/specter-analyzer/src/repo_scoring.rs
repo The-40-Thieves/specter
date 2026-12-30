@@ -42,7 +42,7 @@ pub(crate) fn compute_report(
     for r in results {
         *languages.entry(r.language.to_string()).or_default() += 1;
         total_lines += r.lines;
-        if r.lines > 600 {
+        if r.lines >= 600 {
             oversized_files += 1;
         }
         if r.is_test_file {

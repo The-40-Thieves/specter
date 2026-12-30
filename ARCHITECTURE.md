@@ -14,7 +14,7 @@
 | MCP Server | `crates/specter-mcp` | Official `rmcp 3.17` server (stdio + `ui://` MCP Apps metadata) |
 | API Server | `crates/specter-server` | Axum 0.8 REST API, `AuthAdapter` (Personal / HS256 JWT / OIDC seam), RFC 9728 OAuth 2.1 metadata, webhook receivers |
 | CLI | `crates/specter-cli` | Single-binary `specter` CLI |
-| MCP Apps | `apps/mcp-apps` | Vite single-file `@modelcontextprotocol/ext-apps` bundles (`pipeline-gate.html`, `specterscore.html`) |
+| MCP Apps | `apps/mcp-apps` | Vite single-file `@modelcontextprotocol/ext-apps` bundles (`pipeline-gate.html`, `specterscore.html`, `skills-explorer.html`) |
 | Control Plane | `apps/web` | Next.js 15 App Router dashboard (`oklch()` design tokens, 5-state UX coverage) |
 
 ## Portable Multi-Tenant Postgres (Docker + Neon + Supabase)

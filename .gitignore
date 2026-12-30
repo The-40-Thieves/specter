@@ -8,6 +8,8 @@ out/
 apps/mcp-apps/dist/
 apps/web/.next/
 *.tsbuildinfo
+test-results/
+playwright-report/
 
 # Secrets & local state
 .env

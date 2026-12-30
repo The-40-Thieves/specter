@@ -107,9 +107,7 @@ fn scan_file(rel: &str, path: &Path, lang: SourceLang) -> Option<FileScanResult>
     let source = std::fs::read_to_string(path).ok()?;
     let rel = rel.to_string();
     let lines = source.lines().count();
-    let lower_rel = rel.to_ascii_lowercase();
-    let is_test_file = lower_rel.contains("test")
-        || lower_rel.contains("spec.")
+    let is_test_file = crate::lang::is_test_path(&rel)
         || source.contains("#[cfg(test)]")
         || source.contains("describe(");
 
@@ -118,7 +116,7 @@ fn scan_file(rel: &str, path: &Path, lang: SourceLang) -> Option<FileScanResult>
     let mut obs_hits = 0usize;
     let mut export_hits = 0usize;
 
-    if lines > 600 {
+    if lines >= 600 {
         findings.push(Finding {
             rule_id: "MOD-OVERSIZED".into(),
             severity: "low".into(),

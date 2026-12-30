@@ -15,6 +15,9 @@ use specter_server::{AppState, auth::AuthConfig, build_router};
 use std::sync::Arc;
 use tower::ServiceExt;
 
+#[path = "http_api/contracts.rs"]
+mod contracts;
+
 async fn send_json(
     app: &axum::Router,
     method: &str,
@@ -88,6 +91,18 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     let (st, _, metrics_body) = send_json(&app, "GET", "/metrics", "owner", None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(metrics_body.contains("specter_http_requests_total"));
+    assert!(metrics_body.contains("specter_http_server_errors_total"));
+    let (st, _, body) = send_json(&app, "GET", "/api/v1/metrics/json", "owner", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let metrics: Value = serde_json::from_str(&body).unwrap();
+    assert!(metrics["requests_total"].as_u64().unwrap() >= 2);
+    assert_eq!(metrics["server_errors_total"], 0);
+    let (st, _, body) = send_json(&app, "GET", "/api/v1/auth/me", "owner", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["actor_role"],
+        "owner"
+    );
 
     // 2. RBAC: Viewer MUST receive 403 on write/admin endpoints
     let (st, _, _) = send_json(
@@ -147,6 +162,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
         .as_str()
         .unwrap()
         .to_string();
+
+    contracts::read_endpoints(&app, &pid).await;
+    contracts::artifact_workflow(&app, &pid).await;
+    contracts::request_contracts(&app, &pid).await;
 
     let (st, _, _) = send_json(
         &app,
@@ -219,6 +238,22 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap()["imported_count"],
+        2
+    );
+    let (st, _, body) = send_json(
+        &app,
+        "GET",
+        &format!("/api/v1/roadmaps/{rm_id}/items"),
+        "owner",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
         2
     );
 

@@ -3,6 +3,7 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
+import { esc } from "./shared";
 
 interface ScanPayload {
   repo_path?: string;
@@ -20,14 +21,6 @@ interface ScanPayload {
 
 const root = document.getElementById("root")!;
 const app = new App({ name: "SpecterScore Explorer", version: "0.1.0" }, {});
-
-function esc(raw: unknown): string {
-  return String(raw ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function render(data: ScanPayload | undefined): void {
   if (!data) {

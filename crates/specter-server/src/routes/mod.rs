@@ -4,11 +4,12 @@ mod analysis;
 mod connectors;
 mod enterprise_hub;
 mod extended_hub;
-mod workflow_routes;
 mod governance;
 mod pipeline;
 mod projects;
 mod vmcp_routes;
+mod workbench_routes;
+mod workflow_routes;
 
 use crate::AppState;
 use axum::{
@@ -115,22 +116,22 @@ pub(crate) fn api_router(state: AppState) -> Router {
         )
         .route("/api/v1/comments/{id}/resolve", post(workflow_routes::resolve_comment))
         .route("/api/v1/artifacts/{id}/export", get(workflow_routes::export_artifact))
-        .route("/api/v1/artifacts/{id}/review-board", post(workflow_routes::run_artifact_review_board))
+        .route("/api/v1/artifacts/{id}/review-board", post(workbench_routes::run_artifact_review_board))
         .route(
             "/api/v1/projects/{id}/coding-agent/run",
-            post(workflow_routes::run_coding_agent_endpoint),
+            post(workbench_routes::run_coding_agent_endpoint),
         )
         .route(
             "/api/v1/projects/{id}/knowledge-graph",
-            get(workflow_routes::get_knowledge_graph),
+            get(workbench_routes::get_knowledge_graph),
         )
-        .route("/api/v1/projects/{id}/code-scan", post(workflow_routes::run_local_code_scan))
+        .route("/api/v1/projects/{id}/code-scan", post(workbench_routes::run_local_code_scan))
         .route(
             "/api/v1/projects/{id}/scans/report.html",
-            get(workflow_routes::get_scan_report_html),
+            get(workbench_routes::get_scan_report_html),
         )
-        .route("/api/v1/projects/{id}/scans/compare", get(workflow_routes::compare_scans))
-        .route("/api/v1/tools/local", get(workflow_routes::list_local_tools))
+        .route("/api/v1/projects/{id}/scans/compare", get(workbench_routes::compare_scans))
+        .route("/api/v1/tools/local", get(workbench_routes::list_local_tools))
         // Enterprise Hub: Services, Cloud Blueprint, Teams, Roadmap, KB, Templates, Stages, SpecterVeil
         .route(
             "/api/v1/services",

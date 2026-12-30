@@ -53,10 +53,7 @@ fn merge_json_server(path: &Path, root_key: &str, entry: Value, is_jsonc: bool, 
         let raw_owned = std::fs::read_to_string(path)?;
         let raw = strip_bom(&raw_owned);
         let parsed_src = if is_jsonc {
-            raw.lines()
-                .filter(|l| !l.trim_start().starts_with("//"))
-                .collect::<Vec<_>>()
-                .join("\n")
+            specter_core::strip_jsonc_comments(raw)
         } else {
             raw.to_string()
         };

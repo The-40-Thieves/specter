@@ -4,7 +4,6 @@
 //! Enables external auditors to verify autonomous agent tool-call decisions,
 //! policy outcomes, SpecterVeil actions, and Ed25519 DSSE signatures offline.
 
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -13,8 +12,8 @@ use specter_jcs::canonicalize_serde;
 use uuid::Uuid;
 
 use crate::provenance::{
-    DsseEnvelope, DsseSignature, Ed25519Signer, INTOTO_PAYLOAD_TYPE, INTOTO_STATEMENT_TYPE,
-    InTotoStatement, ProvenanceError, dsse_pae, verify_dsse_envelope,
+    DsseEnvelope, Ed25519Signer, INTOTO_STATEMENT_TYPE, InTotoStatement, ProvenanceError,
+    sign_intoto_statement, verify_dsse_envelope,
 };
 
 pub const AGENT_DECISION_PREDICATE_TYPE: &str = "https://in-toto.io/attestation/agent-decision/v0.1";
@@ -68,22 +67,7 @@ pub fn sign_agent_decision_attestation(
             "decidedAt": input.decided_at.to_rfc3339(),
         }
     });
-
-    let canonical_payload = canonicalize_serde(&statement)?;
-    let pae = dsse_pae(INTOTO_PAYLOAD_TYPE, canonical_payload.as_bytes());
-    let sig = signer.sign_bytes(&pae);
-    let sig_hex = hex::encode(sig.to_bytes());
-
-    let envelope = DsseEnvelope {
-        payload_type: INTOTO_PAYLOAD_TYPE.to_string(),
-        payload: BASE64.encode(canonical_payload.as_bytes()),
-        signatures: vec![DsseSignature {
-            keyid: signer.key_id().to_string(),
-            pubkey_hex: signer.public_key_hex(),
-            sig: BASE64.encode(sig.to_bytes()),
-        }],
-    };
-    Ok((envelope, sig_hex))
+    sign_intoto_statement(signer, &statement)
 }
 
 /// RFC 6962 / Rekor-compatible Merkle transparency bundle wrapping a DSSE envelope.

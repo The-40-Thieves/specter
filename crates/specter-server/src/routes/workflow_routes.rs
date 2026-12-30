@@ -1,6 +1,6 @@
-//! Enterprise project workflow REST routes: Work Orders, Semver App Context Snapshots,
-//! Section Comments/Clarifications, Exports, Multi-Persona Review Board, Coding Agent,
-//! Knowledge Graph, Score Compare/HTML Report, Local Security Scanner Bridge & Toolchain Discovery.
+//! Project workflow REST routes: Work Orders, Semver App Context Snapshots,
+//! Section Comments/Clarifications, and Artifact Exports.
+//! Review Board, Coding Agent, Knowledge Graph, Scan Bridge & Local Tools live in `workbench_routes.rs`.
 
 use crate::{ApiError, AppState, auth_ctx, rbac::require_writer};
 use axum::{
@@ -11,17 +11,9 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use specter_analyzer::{
-    analyze_knowledge_graph, discover_local_toolchain, render_score_report_html,
-    run_local_security_scanners, scan_repository,
-};
-use specter_core::compile_app_context;
-use specter_db::{NewAgentRun, NewWorkOrder};
-use specter_llm::{
-    CodingAgentRequest, WorkOrderBatchNode, compute_batch_execution_layers, run_review_board,
-    run_work_order_agent,
-};
-use std::path::PathBuf;
+use specter_core::{compile_app_context, escape_html};
+use specter_db::NewWorkOrder;
+use specter_llm::{WorkOrderBatchNode, compute_batch_execution_layers};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -184,9 +176,7 @@ pub(crate) async fn create_snapshot(
         .list_app_context_snapshots(&ctx, project_id)
         .await
         .unwrap_or_default();
-    let semver = req
-        .semver
-        .unwrap_or_else(|| format!("v1.0.{}", existing.len()));
+    let semver = req.semver.unwrap_or_else(|| format!("v1.0.{}", existing.len()));
     let ref_code = format!("REF-{:03}", existing.len() + 1);
     let snap = compile_app_context(&project, &artifacts)
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -321,192 +311,29 @@ pub(crate) async fn export_artifact(
         .get_artifact(&ctx, artifact_id)
         .await
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
-    let fmt = q.format.as_deref().unwrap_or("md");
-    match fmt {
+    match q.format.as_deref().unwrap_or("md") {
         "json" => Ok((
             [(header::CONTENT_TYPE, "application/json")],
             serde_json::to_string_pretty(&art).unwrap_or_default(),
         )),
-        "html" => {
-            let title_esc = art.title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-            let esc = art.content_md.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-            Ok((
-                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                format!("<!doctype html><html><body style='font-family:system-ui;max-width:860px;margin:2rem auto'><h1>{title_esc}</h1><pre style='white-space:pre-wrap'>{esc}</pre></body></html>"),
-            ))
-        }
+        "html" => Ok((
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            format!(
+                "<!doctype html><html><body style='font-family:system-ui;max-width:860px;margin:2rem auto'><h1>{}</h1><pre style='white-space:pre-wrap'>{}</pre></body></html>",
+                escape_html(&art.title),
+                escape_html(&art.content_md)
+            ),
+        )),
         "csv" => Ok((
             [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
-            format!("id,stage,version,status,title,sha256\n{},{},{},{},\"{}\",{}", art.id, art.stage, art.version, art.status, art.title.replace('"', "\"\""), art.content_sha256),
+            format!(
+                "id,stage,version,status,title,sha256\n{},{},{},{},\"{}\",{}",
+                art.id, art.stage, art.version, art.status, art.title.replace('"', "\"\""), art.content_sha256
+            ),
         )),
         _ => Ok((
             [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
             art.content_md,
         )),
     }
-}
-
-pub(crate) async fn run_artifact_review_board(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-    Path(artifact_id): Path<Uuid>,
-) -> Result<Json<Value>, ApiError> {
-    let ctx = auth_ctx(&headers, &state).await?;
-    require_writer(&ctx)?;
-    let art = state
-        .db
-        .get_artifact(&ctx, artifact_id)
-        .await
-        .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
-    let report = run_review_board(&art.stage, &art.content_json);
-    Ok(Json(json!({ "review_board": report })))
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct CodingAgentReqBody {
-    work_order_id: Option<Uuid>,
-    runner: String,
-    story_code: String,
-    prompt: String,
-    repo_path: Option<String>,
-    dry_run: Option<bool>,
-}
-
-pub(crate) async fn run_coding_agent_endpoint(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-    Path(project_id): Path<Uuid>,
-    Json(req): Json<CodingAgentReqBody>,
-) -> Result<Json<Value>, ApiError> {
-    let ctx = auth_ctx(&headers, &state).await?;
-    require_writer(&ctx)?;
-    let input = CodingAgentRequest {
-        runner: req.runner.clone(),
-        story_code: req.story_code.clone(),
-        prompt: req.prompt.clone(),
-        repo_path: req.repo_path.unwrap_or_else(|| ".".into()),
-        dry_run: req.dry_run.unwrap_or(true),
-        use_worktree: false,
-        verify_cmd: None,
-        auto_commit: false,
-        auto_pr: false,
-        acp_command: None,
-    };
-    let result = run_work_order_agent(&input);
-    let output_val = serde_json::to_value(&result).unwrap_or(json!({}));
-    let input_val = json!({ "story_code": input.story_code, "dry_run": input.dry_run, "repo_path": input.repo_path });
-    if let Err(e) = state
-        .db
-        .record_agent_run(
-            &ctx,
-            &NewAgentRun {
-                project_id: Some(project_id),
-                work_order_id: req.work_order_id,
-                runner: &result.runner,
-                mode: "single",
-                status: &result.status,
-                branch_name: Some(&result.branch_name),
-                pr_url: None,
-                input_json: &input_val,
-                output_json: &output_val,
-                duration_ms: result.duration_ms as i32,
-                error_text: if result.stderr_excerpt.is_empty() { None } else { Some(&result.stderr_excerpt) },
-            },
-        )
-        .await
-    {
-        tracing::warn!(%project_id, runner = %result.runner, error = %e, "failed to record agent run");
-    }
-    Ok(Json(json!({ "run": result })))
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct PathReq {
-    path: Option<String>,
-    tools: Option<Vec<String>>,
-}
-
-pub(crate) async fn get_knowledge_graph(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-    Path(_project_id): Path<Uuid>,
-    Query(q): Query<PathReq>,
-) -> Result<Json<Value>, ApiError> {
-    let _ctx = auth_ctx(&headers, &state).await?;
-    let target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
-    let report = tokio::task::spawn_blocking(move || analyze_knowledge_graph(&target))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "graph": report })))
-}
-
-pub(crate) async fn run_local_code_scan(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-    Path(_project_id): Path<Uuid>,
-    Json(req): Json<PathReq>,
-) -> Result<Json<Value>, ApiError> {
-    let ctx = auth_ctx(&headers, &state).await?;
-    require_writer(&ctx)?;
-    let target = PathBuf::from(req.path.unwrap_or_else(|| ".".into()));
-    let tools = req.tools.unwrap_or_default();
-    let res = tokio::task::spawn_blocking(move || run_local_security_scanners(&target, &tools))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "scan": res })))
-}
-
-pub(crate) async fn get_scan_report_html(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-    Path(_project_id): Path<Uuid>,
-    Query(q): Query<PathReq>,
-) -> Result<impl IntoResponse, ApiError> {
-    let _ctx = auth_ctx(&headers, &state).await?;
-    let target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
-    let report = tokio::task::spawn_blocking(move || scan_repository(&target))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], render_score_report_html(&report)))
-}
-
-pub(crate) async fn compare_scans(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-    Path(project_id): Path<Uuid>,
-) -> Result<Json<Value>, ApiError> {
-    let ctx = auth_ctx(&headers, &state).await?;
-    let scans = state
-        .db
-        .list_repo_scans(&ctx, project_id)
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if scans.len() < 2 {
-        return Ok(Json(json!({ "comparable": false, "message": "Need at least 2 scans to compare." })));
-    }
-    let latest = &scans[0];
-    let prev = &scans[1];
-    let dummy_compare = json!({
-        "comparable": true,
-        "previous_score": prev.overall_score,
-        "current_score": latest.overall_score,
-        "delta": ((latest.overall_score - prev.overall_score) * 10.0).round() / 10.0,
-        "previous_grade": prev.nist_grade,
-        "current_grade": latest.nist_grade,
-        "previous_scanned_at": prev.scanned_at,
-        "current_scanned_at": latest.scanned_at,
-    });
-    Ok(Json(dummy_compare))
-}
-
-pub(crate) async fn list_local_tools(
-    headers: HeaderMap,
-    State(state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
-    let _ctx = auth_ctx(&headers, &state).await?;
-    let report = tokio::task::spawn_blocking(discover_local_toolchain)
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "toolchain": report })))
 }

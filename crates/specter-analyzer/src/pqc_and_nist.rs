@@ -180,7 +180,7 @@ pub fn render_score_report_html(report: &SpecterScoreReport) -> String {
     .iter()
     .map(|(k, v)| format!("<tr><td>{k}</td><td><strong>{v:.1}</strong></td></tr>"))
     .collect();
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let esc = specter_core::escape_html;
     format!(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>SpecterScore Report</title>\
          <style>body{{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;color:#111;line-height:1.5}}\

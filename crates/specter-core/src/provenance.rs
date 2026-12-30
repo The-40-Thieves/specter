@@ -171,6 +171,28 @@ pub fn dsse_pae(payload_type: &str, body: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Canonicalize an in-toto v1 statement via JCS and wrap it in an Ed25519-signed DSSE envelope.
+pub fn sign_intoto_statement(
+    signer: &Ed25519Signer,
+    statement: &Value,
+) -> Result<(DsseEnvelope, String), ProvenanceError> {
+    let canonical_payload = canonicalize_serde(statement)?;
+    let pae = dsse_pae(INTOTO_PAYLOAD_TYPE, canonical_payload.as_bytes());
+    let sig = signer.sign_bytes(&pae);
+    let sig_hex = hex::encode(sig.to_bytes());
+
+    let envelope = DsseEnvelope {
+        payload_type: INTOTO_PAYLOAD_TYPE.to_string(),
+        payload: BASE64.encode(canonical_payload.as_bytes()),
+        signatures: vec![DsseSignature {
+            keyid: signer.key_id().to_string(),
+            pubkey_hex: signer.public_key_hex(),
+            sig: BASE64.encode(sig.to_bytes()),
+        }],
+    };
+    Ok((envelope, sig_hex))
+}
+
 /// Build and Ed25519-sign a DSSE envelope wrapping an in-toto v1 gate approval statement.
 pub fn sign_gate_attestation(
     signer: &Ed25519Signer,
@@ -199,22 +221,7 @@ pub fn sign_gate_attestation(
             "decidedAt": input.decided_at.to_rfc3339(),
         }
     });
-
-    let canonical_payload = canonicalize_serde(&statement)?;
-    let pae = dsse_pae(INTOTO_PAYLOAD_TYPE, canonical_payload.as_bytes());
-    let sig = signer.sign_bytes(&pae);
-    let sig_hex = hex::encode(sig.to_bytes());
-
-    let envelope = DsseEnvelope {
-        payload_type: INTOTO_PAYLOAD_TYPE.to_string(),
-        payload: BASE64.encode(canonical_payload.as_bytes()),
-        signatures: vec![DsseSignature {
-            keyid: signer.key_id().to_string(),
-            pubkey_hex: signer.public_key_hex(),
-            sig: BASE64.encode(sig.to_bytes()),
-        }],
-    };
-    Ok((envelope, sig_hex))
+    sign_intoto_statement(signer, &statement)
 }
 
 /// Build and Ed25519-sign a DSSE envelope linking an approved story and coding-agent
@@ -248,22 +255,7 @@ pub fn sign_delivery_attestation(
             "recordedAt": input.recorded_at.to_rfc3339(),
         }
     });
-
-    let canonical_payload = canonicalize_serde(&statement)?;
-    let pae = dsse_pae(INTOTO_PAYLOAD_TYPE, canonical_payload.as_bytes());
-    let sig = signer.sign_bytes(&pae);
-    let sig_hex = hex::encode(sig.to_bytes());
-
-    let envelope = DsseEnvelope {
-        payload_type: INTOTO_PAYLOAD_TYPE.to_string(),
-        payload: BASE64.encode(canonical_payload.as_bytes()),
-        signatures: vec![DsseSignature {
-            keyid: signer.key_id().to_string(),
-            pubkey_hex: signer.public_key_hex(),
-            sig: BASE64.encode(sig.to_bytes()),
-        }],
-    };
-    Ok((envelope, sig_hex))
+    sign_intoto_statement(signer, &statement)
 }
 
 /// Strictly verify a DSSE envelope signature against the embedded (or expected) Ed25519 public key.

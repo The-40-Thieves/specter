@@ -1,23 +1,6 @@
-import { API_BASE } from "./api";
+import { apiFetch } from "./api";
 
-async function efetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try {
-      const err = (await res.json()) as { error?: string };
-      if (err.error) msg = err.error;
-    } catch {
-      // keep status text
-    }
-    throw new Error(msg);
-  }
-  return (await res.json()) as T;
-}
+const efetch = apiFetch;
 
 export interface DiscoveredTool {
   name: string;

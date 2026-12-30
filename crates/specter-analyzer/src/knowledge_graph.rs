@@ -3,7 +3,7 @@
 //! blast radius, 6 Architecture Rules (God Class, Circular Dep, Layer Boundary,
 //! Orphan Endpoint, Cross-Domain Coupling, Single Point of Failure), and semantic git diff.
 
-use ignore::WalkBuilder;
+use crate::lang::walk_source_files;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use specter_core::exec::{find_cli, run_command_with_timeout};
@@ -73,33 +73,14 @@ fn endpoint_regex() -> &'static Regex {
     })
 }
 
-fn is_source_file(p: &Path) -> bool {
-    matches!(
-        p.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
-        Some("rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go")
-    )
-}
-
 /// Build the repository Code Knowledge Graph and evaluate 6 Architecture Rules.
 pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     let mut test_text = String::new();
-    let walker = WalkBuilder::new(&canonical).hidden(true).git_ignore(true).build();
-    for entry in walker.flatten() {
-        let p = entry.path();
-        if !p.is_file() || !is_source_file(p) {
-            continue;
-        }
-        let rel = p
-            .strip_prefix(&canonical)
-            .unwrap_or(p)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if files.len() >= 400 {
-            break;
-        }
-        if let Ok(content) = std::fs::read_to_string(p) {
+    let (discovered, _) = walk_source_files(&canonical, 400, 1_048_576, false);
+    for (p, rel, _) in discovered {
+        if let Ok(content) = std::fs::read_to_string(&p) {
             if rel.contains("test") || rel.contains("spec") {
                 test_text.push_str(&content);
             }

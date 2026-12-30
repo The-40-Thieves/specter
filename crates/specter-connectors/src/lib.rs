@@ -3,9 +3,14 @@
 
 pub mod catalog;
 pub mod extra_clients;
+pub mod sync;
 
 pub use catalog::{ConnectorCatalogItem, connector_catalog};
 pub use extra_clients::{GitLabClient, GitLabProjectSummary, JiraClient, JiraIssueCreated, SlackClient};
+pub use sync::{
+    SyncOutcome, notify_slack_or_dry_run, sync_github_or_dry_run, sync_gitlab_or_dry_run,
+    sync_jira_or_dry_run, sync_linear_or_dry_run,
+};
 
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
@@ -62,7 +67,7 @@ pub fn verify_hmac_sha256(secret: &str, body: &[u8], signature_header: &str) -> 
     mac.verify_slice(&expected).is_ok()
 }
 
-fn build_http() -> Result<reqwest::Client, ConnectorError> {
+pub(crate) fn build_http() -> Result<reqwest::Client, ConnectorError> {
     Ok(reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))

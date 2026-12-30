@@ -1,14 +1,14 @@
 //! Deterministic multi-language repository scanner using `tree-sitter` + `rayon` + `ignore`.
 //! Produces SpecterScore™ (0–100) across 8 engineering dimensions and a NIST CSF grade (A–F).
 
+use crate::lang::{SourceLang, walk_source_files};
 use crate::repo_scoring::{FileScanResult, Finding, SpecterScoreReport, compute_report};
-use ignore::WalkBuilder;
 use rayon::prelude::*;
 use regex::Regex;
 use specter_core::redact::has_potential_secret;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
-use tree_sitter::{Language, Node, Parser};
+use tree_sitter::{Node, Parser};
 
 const MAX_FILE_BYTES: u64 = 1_048_576; // 1 MiB per source file
 const MAX_FILES: usize = 5_000;
@@ -19,52 +19,6 @@ pub enum AnalyzerError {
     InvalidPath(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
-}
-
-#[derive(Debug, Clone, Copy)]
-enum LangKind {
-    Rust,
-    TypeScript,
-    Tsx,
-    JavaScript,
-    Python,
-    Go,
-}
-
-impl LangKind {
-    fn from_path(path: &Path) -> Option<Self> {
-        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-            "rs" => Some(Self::Rust),
-            "ts" | "mts" | "cts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
-            "js" | "mjs" | "cjs" | "jsx" => Some(Self::JavaScript),
-            "py" => Some(Self::Python),
-            "go" => Some(Self::Go),
-            _ => None,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Rust => "rust",
-            Self::TypeScript => "typescript",
-            Self::Tsx => "tsx",
-            Self::JavaScript => "javascript",
-            Self::Python => "python",
-            Self::Go => "go",
-        }
-    }
-
-    fn ts_language(self) -> Language {
-        match self {
-            Self::Rust => tree_sitter_rust::LANGUAGE.into(),
-            Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-            Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
-            Self::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
-            Self::Python => tree_sitter_python::LANGUAGE.into(),
-            Self::Go => tree_sitter_go::LANGUAGE.into(),
-        }
-    }
 }
 
 fn sql_regex() -> &'static Regex {
@@ -128,52 +82,19 @@ pub fn scan_repository(root: &Path) -> Result<SpecterScoreReport, AnalyzerError>
         )));
     }
 
-    let mut source_files: Vec<(PathBuf, LangKind)> = Vec::new();
-    let mut has_lockfile = false;
-
-    for entry in WalkBuilder::new(&canonical).hidden(false).build().flatten() {
-        let p = entry.path();
-        if !p.is_file() {
-            continue;
-        }
-        let rel = p.strip_prefix(&canonical).unwrap_or(p);
-        let rel_str = rel.to_string_lossy();
-        if rel_str.contains(".git")
-            || rel_str.contains("target\\")
-            || rel_str.contains("target/")
-            || rel_str.contains("node_modules")
-        {
-            continue;
-        }
-        if let Some(name) = p.file_name().and_then(|n| n.to_str())
-            && matches!(
-                name,
-                "Cargo.lock" | "package-lock.json" | "pnpm-lock.yaml" | "bun.lock" | "uv.lock" | "go.sum"
-            )
-        {
-            has_lockfile = true;
-        }
-        if let Some(lang) = LangKind::from_path(p)
-            && source_files.len() < MAX_FILES
-        {
-            let ok_size = p.metadata().map(|m| m.len() <= MAX_FILE_BYTES).unwrap_or(false);
-            if ok_size {
-                source_files.push((p.to_path_buf(), lang));
-            }
-        }
-    }
+    let (source_files, has_lockfile) = walk_source_files(&canonical, MAX_FILES, MAX_FILE_BYTES, true);
 
     let results: Vec<FileScanResult> = source_files
         .par_iter()
-        .filter_map(|(path, lang)| scan_file(&canonical, path, *lang))
+        .filter_map(|(path, rel, lang)| scan_file(rel, path, *lang))
         .collect();
 
     Ok(compute_report(canonical.display().to_string(), results, has_lockfile))
 }
 
-fn scan_file(root: &Path, path: &Path, lang: LangKind) -> Option<FileScanResult> {
+fn scan_file(rel: &str, path: &Path, lang: SourceLang) -> Option<FileScanResult> {
     let source = std::fs::read_to_string(path).ok()?;
-    let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    let rel = rel.to_string();
     let lines = source.lines().count();
     let lower_rel = rel.to_ascii_lowercase();
     let is_test_file = lower_rel.contains("test")

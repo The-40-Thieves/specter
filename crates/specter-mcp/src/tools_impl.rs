@@ -12,7 +12,7 @@ use rmcp::{
 };
 use serde_json::json;
 use specter_analyzer::scan_repository;
-use specter_connectors::{GitHubClient, LinearClient};
+use specter_connectors::{sync_github_or_dry_run, sync_linear_or_dry_run};
 use specter_core::{
     DeliveryAttestationInput, GateAttestationInput, Stage, check_role_permission,
     check_stage_prerequisites,
@@ -360,26 +360,19 @@ impl SpecterMcpServer {
         let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
             return json!({ "ok": false, "error": "invalid project_id" }).to_string();
         };
-        let (ext_id, ext_url, status) = match GitHubClient::from_env() {
-            Some(client) => match client.get_repo(&p.owner, &p.repo).await {
-                Ok(info) => (info.full_name, info.html_url, "synced"),
-                Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
-            },
-            None => (
-                format!("{}/{}", p.owner, p.repo),
-                format!("https://github.com/{}/{}", p.owner, p.repo),
-                "dry_run",
-            ),
+        let out = match sync_github_or_dry_run(&p.owner, &p.repo).await {
+            Ok(o) => o,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };
         match db
             .record_external_link(
                 &self.state.default_ctx,
                 project_id,
                 None,
-                "github",
-                &ext_id,
-                &ext_url,
-                status,
+                &out.provider,
+                &out.external_id,
+                &out.external_url,
+                &out.status,
             )
             .await
         {
@@ -397,37 +390,19 @@ impl SpecterMcpServer {
             return json!({ "ok": false, "error": "invalid project_id" }).to_string();
         };
         let artifact_id = p.artifact_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
-        let (ext_id, ext_url, status) = match LinearClient::from_env() {
-            Some(client) => match client
-                .create_issue(&p.team_id, &p.title, p.description.as_deref().unwrap_or(""))
-                .await
-            {
-                Ok(issue) => (issue.identifier, issue.url, "synced"),
-                Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
-            },
-            None => (
-                format!(
-                    "DRYRUN-{}",
-                    Uuid::now_v7()
-                        .simple()
-                        .to_string()
-                        .chars()
-                        .take(6)
-                        .collect::<String>()
-                ),
-                "https://linear.app".to_string(),
-                "dry_run",
-            ),
+        let out = match sync_linear_or_dry_run(&p.team_id, &p.title, p.description.as_deref().unwrap_or("")).await {
+            Ok(o) => o,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };
         match db
             .record_external_link(
                 &self.state.default_ctx,
                 project_id,
                 artifact_id,
-                "linear",
-                &ext_id,
-                &ext_url,
-                status,
+                &out.provider,
+                &out.external_id,
+                &out.external_url,
+                &out.status,
             )
             .await
         {

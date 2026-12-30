@@ -1,12 +1,12 @@
 //! Tree-sitter symbol-level Code Knowledge Graph with call-edge resolution,
 //! reverse-BFS blast radius, dead-symbol detection, and optional SCIP JSON ingestion.
 
-use ignore::WalkBuilder;
+use crate::lang::walk_source_files;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
-use tree_sitter::{Language, Node, Parser};
+use tree_sitter::{Node, Parser};
 
 const MAX_FILES: usize = 400;
 const MAX_FILE_BYTES: u64 = 524_288;
@@ -42,41 +42,6 @@ pub struct SymbolGraphReport {
     pub edges: Vec<SymbolEdge>,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum SymLang {
-    Rust,
-    TypeScript,
-    Tsx,
-    JavaScript,
-    Python,
-    Go,
-}
-
-impl SymLang {
-    fn from_path(p: &Path) -> Option<Self> {
-        match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-            "rs" => Some(Self::Rust),
-            "ts" | "mts" | "cts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
-            "js" | "mjs" | "cjs" | "jsx" => Some(Self::JavaScript),
-            "py" => Some(Self::Python),
-            "go" => Some(Self::Go),
-            _ => None,
-        }
-    }
-
-    fn ts_lang(self) -> Language {
-        match self {
-            Self::Rust => tree_sitter_rust::LANGUAGE.into(),
-            Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-            Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
-            Self::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
-            Self::Python => tree_sitter_python::LANGUAGE.into(),
-            Self::Go => tree_sitter_go::LANGUAGE.into(),
-        }
-    }
-}
-
 struct RawSymbol {
     id: String,
     name: String,
@@ -85,15 +50,6 @@ struct RawSymbol {
     line: usize,
     is_entry_or_test: bool,
     calls: Vec<String>,
-}
-
-fn should_skip_rel(rel: &str) -> bool {
-    rel.contains("target/")
-        || rel.contains("node_modules/")
-        || rel.contains(".next/")
-        || rel.contains("graphify-out/")
-        || rel.contains("/dist/")
-        || rel.starts_with("dist/")
 }
 
 fn is_entry_name(name: &str, file: &str) -> bool {
@@ -244,26 +200,13 @@ fn bfs_blast_radius(start: &str, rev: &BTreeMap<String, BTreeSet<String>>) -> us
 pub fn analyze_symbol_graph(root: &Path) -> SymbolGraphReport {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut raw_syms: Vec<RawSymbol> = Vec::new();
-    let mut file_count = 0usize;
-
-    for entry in WalkBuilder::new(&canonical).hidden(true).git_ignore(true).build().flatten() {
-        let p = entry.path();
-        if !p.is_file() || file_count >= MAX_FILES {
-            continue;
-        }
-        let Some(lang) = SymLang::from_path(p) else {
+    let (files, _) = walk_source_files(&canonical, MAX_FILES, MAX_FILE_BYTES, false);
+    for (p, rel, lang) in files {
+        let Ok(src) = std::fs::read_to_string(&p) else {
             continue;
         };
-        let rel = p.strip_prefix(&canonical).unwrap_or(p).to_string_lossy().replace('\\', "/");
-        if should_skip_rel(&rel) || p.metadata().map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(true) {
-            continue;
-        }
-        let Ok(src) = std::fs::read_to_string(p) else {
-            continue;
-        };
-        file_count += 1;
         let mut parser = Parser::new();
-        if parser.set_language(&lang.ts_lang()).is_ok()
+        if parser.set_language(&lang.ts_language()).is_ok()
             && let Some(tree) = parser.parse(src.as_bytes(), None)
         {
             extract_symbols(tree.root_node(), src.as_bytes(), &rel, &mut raw_syms);

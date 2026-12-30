@@ -12,6 +12,7 @@ pub mod pipeline;
 pub mod provenance;
 pub mod redact;
 pub mod rtm;
+pub mod text;
 pub mod vault;
 
 pub use agent_attestation::{
@@ -50,4 +51,5 @@ pub use provenance::{
 };
 pub use redact::{RedactionResult, has_potential_secret, redact_secrets};
 pub use rtm::{RtmError, compute_stale_downstream, would_create_cycle};
+pub use text::{escape_html, strip_jsonc_comments};
 pub use vault::{TenantVault, VaultError};

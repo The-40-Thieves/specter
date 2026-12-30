@@ -1,13 +1,3 @@
-import { defineConfig } from "vite";
-import { viteSingleFile } from "vite-plugin-singlefile";
+import { makeSingleFileConfig } from "./vite.shared";
 
-export default defineConfig({
-  plugins: [viteSingleFile()],
-  build: {
-    outDir: "dist",
-    emptyOutDir: false,
-    rollupOptions: {
-      input: "pipeline-gate.html",
-    },
-  },
-});
+export default makeSingleFileConfig("pipeline-gate.html");

@@ -3,18 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::Duration;
 use url::Url;
 
-use crate::ConnectorError;
-
-fn build_http() -> Result<reqwest::Client, ConnectorError> {
-    Ok(reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(25))
-        .user_agent("specter-platform/0.1.0")
-        .build()?)
-}
+use crate::{ConnectorError, build_http};
 
 fn check_https_host(raw: &str, allowed_suffixes: &[&str]) -> Result<Url, ConnectorError> {
     let parsed = Url::parse(raw)?;

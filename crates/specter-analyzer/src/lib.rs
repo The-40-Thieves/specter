@@ -3,10 +3,12 @@
 //! bridge, and `sqlparser-rs` Database Migration Planner.
 
 pub mod knowledge_graph;
+mod lang;
 pub mod pqc_and_nist;
 pub mod recipes;
 pub mod repo_scan;
 mod repo_scoring;
+pub mod scanner_bridge;
 pub mod score_types;
 pub mod sql_pipeline;
 pub mod sql_planner;
@@ -34,8 +36,10 @@ pub use sql_planner::{
     TableDef, plan_sql_migration,
 };
 pub use symbol_graph::{SymbolEdge, SymbolGraphReport, SymbolNode, analyze_symbol_graph};
-pub use toolchain::{
-    AgentConfigStatus, DiscoveredTool, LocalToolchainReport, NormalizedSecurityFinding,
-    SecurityScanSuiteResult, ToolExecutionStatus, discover_local_toolchain, find_cli,
+pub use scanner_bridge::{
+    NormalizedSecurityFinding, SecurityScanSuiteResult, ToolExecutionStatus,
     run_local_security_scanners,
+};
+pub use toolchain::{
+    AgentConfigStatus, DiscoveredTool, LocalToolchainReport, discover_local_toolchain, find_cli,
 };

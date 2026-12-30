@@ -11,11 +11,13 @@ mod governance_ops;
 pub mod neon;
 mod projects;
 mod provenance;
+mod registry_ops;
 mod services_ops;
 
 pub use connectors::ConnectorConfigRow;
 pub use workflow_ops::{NewRoadmapItem, NewWorkOrder};
-pub use governance_ops::{NewAgentRun, NewCustomPolicy, NewCustomStage, NewKbDoc};
+pub use governance_ops::{NewCustomPolicy, NewCustomStage, NewKbDoc};
+pub use registry_ops::NewAgentRun;
 pub use services_ops::NewService;
 pub use sqlx as sqlx_exports;
 

@@ -235,12 +235,14 @@ mod tests {
 
     #[test]
     fn hmac_verifier_accepts_valid_and_rejects_bad() {
-        let secret = "test-secret";
+        let mut key_bytes = [0u8; 32];
+        getrandom::fill(&mut key_bytes).expect("csprng key generation");
+        let secret = hex::encode(key_bytes);
         let payload = br#"{"action":"opened"}"#;
         let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
         mac.update(payload);
         let sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
-        assert!(verify_hmac_sha256(secret, payload, &sig));
-        assert!(!verify_hmac_sha256(secret, payload, "sha256=deadbeef"));
+        assert!(verify_hmac_sha256(&secret, payload, &sig));
+        assert!(!verify_hmac_sha256(&secret, payload, "sha256=deadbeef"));
     }
 }

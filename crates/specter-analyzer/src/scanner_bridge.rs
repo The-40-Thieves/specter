@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specter_core::exec::{find_cli, run_command_with_timeout};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const SCANNER_TIMEOUT_SECS: u64 = 90;
@@ -38,14 +38,62 @@ pub struct SecurityScanSuiteResult {
     pub findings: Vec<NormalizedSecurityFinding>,
 }
 
-/// Runs installed local security CLIs against `repo_path` with bounded timeouts and normalizes JSON.
-pub fn run_local_security_scanners(
+fn rejected_scan(repo_path: &Path, note: String) -> SecurityScanSuiteResult {
+    SecurityScanSuiteResult {
+        repo_path: repo_path.display().to_string(),
+        tools: vec![ToolExecutionStatus {
+            tool: "path-guard".into(),
+            status: "rejected".into(),
+            findings_count: 0,
+            duration_ms: 0,
+            note,
+        }],
+        findings: Vec::new(),
+    }
+}
+
+/// Runs installed local security CLIs against `repo_path` with bounded timeouts and normalizes JSON,
+/// verifying `repo_path` stays strictly contained within `allowed_roots`.
+pub fn run_local_security_scanners_within(
     repo_path: &Path,
+    allowed_roots: &[PathBuf],
     requested: &[String],
 ) -> SecurityScanSuiteResult {
-    let canonical = repo_path
-        .canonicalize()
-        .unwrap_or_else(|_| repo_path.to_path_buf());
+    let raw_str = repo_path.to_string_lossy();
+    if raw_str.trim().is_empty() || raw_str.contains('\0') || raw_str.contains("..") {
+        return rejected_scan(
+            repo_path,
+            "repo_path contains invalid characters or traversal ('..')".into(),
+        );
+    }
+    if repo_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return rejected_scan(
+            repo_path,
+            "repo_path cannot contain parent directory component".into(),
+        );
+    }
+    let Ok(canonical) = std::fs::canonicalize(repo_path) else {
+        return rejected_scan(repo_path, "repo_path could not be canonicalized".into());
+    };
+    if !canonical.is_dir() {
+        return rejected_scan(repo_path, "repo_path must be an existing directory".into());
+    }
+    let Some(matched_base) = allowed_roots
+        .iter()
+        .find(|base| canonical.starts_with(base))
+    else {
+        return rejected_scan(
+            &canonical,
+            "repo_path is outside allowed roots (configure SPECTER_ALLOWED_WORKSPACES)".into(),
+        );
+    };
+    if !canonical.starts_with(matched_base) {
+        return rejected_scan(&canonical, "repo_path failed containment check".into());
+    }
+
     let default_tools = ["gitleaks", "cargo-audit", "osv-scanner", "trivy", "bandit"];
     let selected: Vec<String> = if requested.is_empty() {
         default_tools.iter().map(|s| (*s).to_string()).collect()
@@ -55,7 +103,11 @@ pub fn run_local_security_scanners(
 
     let mut statuses = Vec::new();
     let mut findings = Vec::new();
-    let target = canonical.to_string_lossy().to_string();
+    let target = canonical
+        .to_string_lossy()
+        .strip_prefix(r"\\?\")
+        .map(str::to_string)
+        .unwrap_or_else(|| canonical.to_string_lossy().to_string());
 
     for tool in selected {
         let start = Instant::now();
@@ -70,7 +122,15 @@ pub fn run_local_security_scanners(
             continue;
         };
         let gl_cfg_path = canonical.join(".gitleaks.toml");
-        let gl_cfg_str = gl_cfg_path.to_string_lossy().to_string();
+        let valid_gl_cfg = std::fs::canonicalize(&gl_cfg_path)
+            .ok()
+            .filter(|p| p.starts_with(&canonical) && p.is_file());
+        let gl_cfg_str = valid_gl_cfg.as_ref().map(|p| {
+            p.to_string_lossy()
+                .strip_prefix(r"\\?\")
+                .map(str::to_string)
+                .unwrap_or_else(|| p.to_string_lossy().to_string())
+        });
         let args: Vec<&str> = match tool.as_str() {
             "gitleaks" => {
                 let mut v = vec![
@@ -83,9 +143,9 @@ pub fn run_local_security_scanners(
                     "--report-path",
                     "-",
                 ];
-                if gl_cfg_path.is_file() {
+                if let Some(cfg) = gl_cfg_str.as_deref() {
                     v.push("--config");
-                    v.push(&gl_cfg_str);
+                    v.push(cfg);
                 }
                 v
             }
@@ -158,6 +218,15 @@ pub fn run_local_security_scanners(
         tools: statuses,
         findings,
     }
+}
+
+/// Runs installed local security CLIs against `repo_path`, validating it against
+/// [`specter_core::resolve_allowed_roots`].
+pub fn run_local_security_scanners(
+    repo_path: &Path,
+    requested: &[String],
+) -> SecurityScanSuiteResult {
+    run_local_security_scanners_within(repo_path, &specter_core::resolve_allowed_roots(), requested)
 }
 
 fn cvss_to_severity(score_str: &str) -> &'static str {
@@ -434,5 +503,34 @@ mod tests {
         assert_eq!(parsed_t.len(), 1);
         assert_eq!(parsed_t[0].rule_id, "DS002");
         assert_eq!(parsed_t[0].severity, "high");
+    }
+
+    #[test]
+    fn rejects_traversal_and_outside_allowed_roots() {
+        let allowed =
+            std::env::temp_dir().join(format!("specter-scanner-allowed-{}", std::process::id()));
+        let outside =
+            std::env::temp_dir().join(format!("specter-scanner-outside-{}", std::process::id()));
+        std::fs::create_dir_all(&allowed).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let allowed_canon = std::fs::canonicalize(&allowed).unwrap();
+
+        let trav = allowed.join("..").join("escape");
+        let res_trav = run_local_security_scanners_within(
+            &trav,
+            std::slice::from_ref(&allowed_canon),
+            &["gitleaks".into()],
+        );
+        assert_eq!(res_trav.tools[0].status, "rejected");
+
+        let res_out = run_local_security_scanners_within(
+            &outside,
+            std::slice::from_ref(&allowed_canon),
+            &["gitleaks".into()],
+        );
+        assert_eq!(res_out.tools[0].status, "rejected");
+
+        let _ = std::fs::remove_dir_all(&allowed);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }

@@ -35,26 +35,74 @@ fn sanitize_slug(story_code: &str) -> Result<String, String> {
     Ok(trimmed)
 }
 
-/// Create an isolated Git worktree at `<repo>/.specter/worktrees/<slug>` on branch `specter/wo-<slug>`.
-pub fn create_isolated_worktree(
+/// Create an isolated Git worktree at `<repo>/.specter/worktrees/<slug>` on branch `specter/wo-<slug>`,
+/// validating that `repo_root` stays strictly within `allowed_roots`.
+pub fn create_isolated_worktree_within(
     repo_root: &Path,
+    allowed_roots: &[PathBuf],
     story_code: &str,
     base_ref: &str,
 ) -> Result<WorktreeHandle, String> {
+    let raw_str = repo_root.to_string_lossy();
+    if raw_str.trim().is_empty() || raw_str.contains('\0') || raw_str.contains("..") {
+        return Err("repo_root contains invalid path characters or traversal ('..')".into());
+    }
+    if repo_root
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("repo_root cannot contain parent directory component".into());
+    }
+    let canonical_root =
+        std::fs::canonicalize(repo_root).map_err(|e| format!("invalid repo_root: {e}"))?;
+    if !canonical_root.is_dir() {
+        return Err("repo_root must be an existing directory".into());
+    }
+    let matched_base = allowed_roots
+        .iter()
+        .find(|base| canonical_root.starts_with(base))
+        .ok_or_else(|| {
+            format!(
+                "repo_root '{}' is outside allowed roots (configure SPECTER_ALLOWED_WORKSPACES)",
+                canonical_root.display()
+            )
+        })?;
+    if !canonical_root.starts_with(matched_base) {
+        return Err("repo_root failed containment check".into());
+    }
+
     let git = find_cli("git").ok_or_else(|| "git CLI not found on host".to_string())?;
     let slug = sanitize_slug(story_code)?;
+    if slug.contains("..") || slug.contains('/') || slug.contains('\\') {
+        return Err("sanitized worktree slug contains invalid path characters".into());
+    }
     let branch_name = format!("specter/wo-{slug}");
-    let worktrees_dir = repo_root.join(".specter").join("worktrees");
+    let worktrees_dir = canonical_root.join(".specter").join("worktrees");
+    if !worktrees_dir.starts_with(&canonical_root) {
+        return Err("worktrees directory escaped repo_root".into());
+    }
     std::fs::create_dir_all(&worktrees_dir)
         .map_err(|e| format!("failed to create worktrees dir: {e}"))?;
-    let worktree_path = worktrees_dir.join(&slug);
-    let wt_str = worktree_path.to_string_lossy().to_string();
+    let canonical_worktrees_dir = std::fs::canonicalize(&worktrees_dir)
+        .map_err(|e| format!("failed to canonicalize worktrees dir: {e}"))?;
+    if !canonical_worktrees_dir.starts_with(&canonical_root) {
+        return Err("canonical worktrees directory escaped repo_root".into());
+    }
+    let worktree_path = canonical_worktrees_dir.join(&slug);
+    if !worktree_path.starts_with(&canonical_worktrees_dir) {
+        return Err("worktree path escaped worktrees directory".into());
+    }
+    let wt_str = worktree_path
+        .to_string_lossy()
+        .strip_prefix(r"\\?\")
+        .map(str::to_string)
+        .unwrap_or_else(|| worktree_path.to_string_lossy().to_string());
 
     if worktree_path.exists() {
         let _ = run_command_with_timeout(
             &git,
             &["worktree", "remove", "--force", &wt_str],
-            repo_root,
+            &canonical_root,
             &[],
             Duration::from_secs(GIT_TIMEOUT_SECS),
         );
@@ -63,7 +111,7 @@ pub fn create_isolated_worktree(
     let out = run_command_with_timeout(
         &git,
         &["worktree", "add", "-B", &branch_name, &wt_str, base_ref],
-        repo_root,
+        &canonical_root,
         &[],
         Duration::from_secs(GIT_TIMEOUT_SECS),
     )
@@ -73,10 +121,25 @@ pub fn create_isolated_worktree(
     }
 
     Ok(WorktreeHandle {
-        repo_root: repo_root.to_path_buf(),
+        repo_root: canonical_root,
         worktree_path,
         branch_name,
     })
+}
+
+/// Create an isolated Git worktree at `<repo>/.specter/worktrees/<slug>` on branch `specter/wo-<slug>`,
+/// validating `repo_root` against [`specter_core::resolve_allowed_roots`].
+pub fn create_isolated_worktree(
+    repo_root: &Path,
+    story_code: &str,
+    base_ref: &str,
+) -> Result<WorktreeHandle, String> {
+    create_isolated_worktree_within(
+        repo_root,
+        &specter_core::resolve_allowed_roots(),
+        story_code,
+        base_ref,
+    )
 }
 
 /// Force-remove an isolated worktree and prune stale Git worktree metadata.
@@ -84,7 +147,12 @@ pub fn remove_isolated_worktree(handle: &WorktreeHandle) {
     let Some(git) = find_cli("git") else {
         return;
     };
-    let wt_str = handle.worktree_path.to_string_lossy().to_string();
+    let wt_str = handle
+        .worktree_path
+        .to_string_lossy()
+        .strip_prefix(r"\\?\")
+        .map(str::to_string)
+        .unwrap_or_else(|| handle.worktree_path.to_string_lossy().to_string());
     let _ = run_command_with_timeout(
         &git,
         &["worktree", "remove", "--force", &wt_str],
@@ -259,7 +327,14 @@ mod tests {
         )
         .unwrap();
 
-        let handle = create_isolated_worktree(root, "WO-001", "HEAD").expect("worktree created");
+        let canonical_root = std::fs::canonicalize(root).expect("canonical root");
+        let handle = create_isolated_worktree_within(
+            root,
+            std::slice::from_ref(&canonical_root),
+            "WO-001",
+            "HEAD",
+        )
+        .expect("worktree created");
         assert!(handle.worktree_path.is_dir());
         assert_eq!(handle.branch_name, "specter/wo-wo-001");
 
@@ -271,5 +346,34 @@ mod tests {
 
         remove_isolated_worktree(&handle);
         assert!(!handle.worktree_path.exists());
+    }
+
+    #[test]
+    fn rejects_traversal_and_outside_allowed_roots() {
+        let allowed = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let allowed_canon = std::fs::canonicalize(allowed.path()).unwrap();
+
+        let trav = allowed.path().join("..").join("escape");
+        let err_trav = create_isolated_worktree_within(
+            &trav,
+            std::slice::from_ref(&allowed_canon),
+            "WO-002",
+            "HEAD",
+        )
+        .expect_err("traversal should be rejected");
+        assert!(err_trav.contains(".."), "unexpected err: {err_trav}");
+
+        let err_out = create_isolated_worktree_within(
+            outside.path(),
+            std::slice::from_ref(&allowed_canon),
+            "WO-003",
+            "HEAD",
+        )
+        .expect_err("outside root should be rejected");
+        assert!(
+            err_out.contains("outside allowed roots"),
+            "unexpected err: {err_out}"
+        );
     }
 }

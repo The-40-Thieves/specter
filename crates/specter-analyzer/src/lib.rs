@@ -26,7 +26,7 @@ pub use recipes::{
 pub use repo_scan::{AnalyzerError, scan_repository};
 pub use scanner_bridge::{
     NormalizedSecurityFinding, SecurityScanSuiteResult, ToolExecutionStatus,
-    run_local_security_scanners,
+    run_local_security_scanners, run_local_security_scanners_within,
 };
 pub use score_types::{
     DimensionScores, Finding, HealthDimensions, NistCsfBreakdown, PqcFinding, QuickWin,

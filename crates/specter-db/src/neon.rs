@@ -5,7 +5,6 @@
 use crate::{DbError, SpecterDb};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::Executor;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -29,7 +28,9 @@ pub async fn dry_run_local_schema(db: &SpecterDb, ddl: &str) -> Result<DryRunRec
         .execute(&mut *tx)
         .await?;
 
-    let exec_res = tx.execute(ddl).await;
+    let exec_res = sqlx::raw_sql(sqlx::AssertSqlSafe(ddl))
+        .execute(&mut *tx)
+        .await;
     let (passed, error) = match exec_res {
         Ok(_) => (true, None),
         Err(e) => (false, Some(e.to_string())),
@@ -153,7 +154,10 @@ impl NeonBranchClient {
                     .acquire()
                     .await
                     .map_err(|e| e.to_string())?;
-                conn.execute(ddl).await.map_err(|e| e.to_string())?;
+                sqlx::raw_sql(sqlx::AssertSqlSafe(ddl))
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 drop(conn);
                 drop(branch_db);
                 Ok::<(), String>(())

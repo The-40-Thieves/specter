@@ -60,7 +60,9 @@ impl SpecterMcpServer {
         p: OpenScorePaneParams,
     ) -> Result<CallToolResult, McpError> {
         let target = p.path.unwrap_or_else(|| ".".to_string());
-        let (text, sc) = match scan_repository(Path::new(&target)) {
+        let (text, sc) = match specter_core::validate_workspace_dir(Path::new(&target))
+            .and_then(|valid| scan_repository(&valid).map_err(|e| e.to_string()))
+        {
             Ok(report) => (
                 format!(
                     "SpecterScore™ {:.1}/100 (NIST {})",
@@ -145,7 +147,9 @@ impl SpecterMcpServer {
         &self,
         p: ScanRepoParams,
     ) -> Result<CallToolResult, McpError> {
-        let report = scan_repository(Path::new(&p.path))
+        let valid_path = specter_core::validate_workspace_dir(Path::new(&p.path))
+            .map_err(|e| McpError::invalid_params(e, None))?;
+        let report = scan_repository(&valid_path)
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         if let (Some(db), Some(pid_str)) = (&self.state.db, &p.project_id)
             && let Ok(project_id) = Uuid::parse_str(pid_str)

@@ -15,6 +15,7 @@ use specter_analyzer::{
     analyze_knowledge_graph, discover_local_toolchain, render_score_report_html,
     run_local_security_scanners, scan_repository,
 };
+use specter_core::validate_workspace_dir;
 use specter_db::NewAgentRun;
 use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
 use std::path::PathBuf;
@@ -54,11 +55,14 @@ pub(crate) async fn run_coding_agent_endpoint(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
+    let raw_repo = PathBuf::from(req.repo_path.unwrap_or_else(|| ".".into()));
+    let valid_repo =
+        validate_workspace_dir(&raw_repo).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let input = CodingAgentRequest {
         runner: req.runner.clone(),
         story_code: req.story_code.clone(),
         prompt: req.prompt.clone(),
-        repo_path: req.repo_path.unwrap_or_else(|| ".".into()),
+        repo_path: valid_repo.display().to_string(),
         dry_run: req.dry_run.unwrap_or(true),
         use_worktree: false,
         verify_cmd: None,
@@ -111,7 +115,9 @@ pub(crate) async fn get_knowledge_graph(
     Query(q): Query<PathReq>,
 ) -> Result<Json<Value>, ApiError> {
     let _ctx = auth_ctx(&headers, &state).await?;
-    let target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
+    let raw_target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
+    let target =
+        validate_workspace_dir(&raw_target).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let report = tokio::task::spawn_blocking(move || analyze_knowledge_graph(&target))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -126,7 +132,9 @@ pub(crate) async fn run_local_code_scan(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let target = PathBuf::from(req.path.unwrap_or_else(|| ".".into()));
+    let raw_target = PathBuf::from(req.path.unwrap_or_else(|| ".".into()));
+    let target =
+        validate_workspace_dir(&raw_target).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let tools = req.tools.unwrap_or_default();
     let res = tokio::task::spawn_blocking(move || run_local_security_scanners(&target, &tools))
         .await
@@ -141,7 +149,9 @@ pub(crate) async fn get_scan_report_html(
     Query(q): Query<PathReq>,
 ) -> Result<impl IntoResponse, ApiError> {
     let _ctx = auth_ctx(&headers, &state).await?;
-    let target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
+    let raw_target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
+    let target =
+        validate_workspace_dir(&raw_target).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let report = tokio::task::spawn_blocking(move || scan_repository(&target))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?

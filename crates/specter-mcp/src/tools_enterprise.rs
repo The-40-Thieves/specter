@@ -15,7 +15,7 @@ use specter_analyzer::{
 use specter_connectors::{notify_slack_or_dry_run, sync_gitlab_or_dry_run, sync_jira_or_dry_run};
 use specter_core::{
     AgentDecisionInput, build_transparency_bundle, builtin_industry_frameworks,
-    builtin_modernization_templates, sign_agent_decision_attestation,
+    builtin_modernization_templates, sign_agent_decision_attestation, validate_workspace_dir,
     veil::{VeilMode, veil_process},
 };
 use specter_db::{NewService, NewWorkOrder};
@@ -26,7 +26,11 @@ use uuid::Uuid;
 impl SpecterMcpServer {
     pub(crate) async fn handle_code_graph(&self, p: CodeGraphParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
-        let report = analyze_knowledge_graph(Path::new(&target));
+        let valid_target = match validate_workspace_dir(Path::new(&target)) {
+            Ok(p) => p,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let report = analyze_knowledge_graph(&valid_target);
         serde_json::to_string_pretty(&report).unwrap_or_default()
     }
 
@@ -37,8 +41,12 @@ impl SpecterMcpServer {
 
     pub(crate) async fn handle_run_security_tools(&self, p: RunSecurityToolsParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
+        let valid_target = match validate_workspace_dir(Path::new(&target)) {
+            Ok(p) => p,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
         let tools = p.tools.unwrap_or_default();
-        let res = run_local_security_scanners(Path::new(&target), &tools);
+        let res = run_local_security_scanners(&valid_target, &tools);
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 
@@ -120,11 +128,16 @@ impl SpecterMcpServer {
     }
 
     pub(crate) async fn handle_run_coding_agent(&self, p: RunCodingAgentParams) -> String {
+        let raw_repo = p.repo_path.unwrap_or_else(|| ".".into());
+        let valid_repo = match validate_workspace_dir(Path::new(&raw_repo)) {
+            Ok(p) => p,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
         let res = run_work_order_agent(&CodingAgentRequest {
             runner: p.runner,
             story_code: p.story_code,
             prompt: p.prompt,
-            repo_path: p.repo_path.unwrap_or_else(|| ".".into()),
+            repo_path: valid_repo.display().to_string(),
             dry_run: !p.execute.unwrap_or(false),
             use_worktree: p.use_worktree.unwrap_or(false),
             verify_cmd: p.verify_cmd,
@@ -254,17 +267,21 @@ impl SpecterMcpServer {
 
     pub(crate) async fn handle_symbol_graph(&self, p: SymbolGraphParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
-        let report = analyze_symbol_graph(Path::new(&target));
+        let valid_target = match validate_workspace_dir(Path::new(&target)) {
+            Ok(p) => p,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let report = analyze_symbol_graph(&valid_target);
         serde_json::to_string_pretty(&report).unwrap_or_default()
     }
 
     pub(crate) async fn handle_run_recipe(&self, p: RunRecipeParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
-        let res = run_refactoring_recipe(
-            Path::new(&target),
-            &p.recipe_id,
-            !p.execute.unwrap_or(false),
-        );
+        let valid_target = match validate_workspace_dir(Path::new(&target)) {
+            Ok(p) => p,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let res = run_refactoring_recipe(&valid_target, &p.recipe_id, !p.execute.unwrap_or(false));
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 

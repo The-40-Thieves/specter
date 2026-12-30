@@ -329,7 +329,11 @@ pub(crate) async fn run_coding_agent_batch(
         })
         .collect();
     let layers = compute_batch_execution_layers(&nodes);
-    let repo_path = req.repo_path.unwrap_or_else(|| ".".into());
+    let raw_repo = std::path::PathBuf::from(req.repo_path.unwrap_or_else(|| ".".into()));
+    let repo_path = specter_core::validate_workspace_dir(&raw_repo)
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?
+        .display()
+        .to_string();
     let dry_run = !req.execute.unwrap_or(false);
     let mode = req.mode.unwrap_or_else(|| "sequential".into());
 

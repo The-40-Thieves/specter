@@ -16,8 +16,8 @@ pub use coding_agent::{
 };
 pub use review_board::{BoardMemberVote, ReviewBoardReport, run_review_board};
 pub use worktree::{
-    WorktreeHandle, commit_and_optional_pr, create_isolated_worktree, remove_isolated_worktree,
-    run_verify_in_worktree,
+    WorktreeHandle, commit_and_optional_pr, create_isolated_worktree,
+    create_isolated_worktree_within, remove_isolated_worktree, run_verify_in_worktree,
 };
 
 use serde::{Deserialize, Serialize};

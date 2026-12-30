@@ -7,6 +7,7 @@ pub mod context;
 pub mod domain;
 pub mod enterprise_domain;
 pub mod exec;
+pub mod path_guard;
 pub mod pipeline;
 pub mod provenance;
 pub mod redact;
@@ -36,6 +37,9 @@ pub use enterprise_domain::{
     A2aAgent, AgentRunRecord, AppContextSnapshotRecord, CustomPolicy, CustomStage, CustomTemplate,
     InfraBlueprintSession, KbDocument, McpCatalogEntry, Roadmap, RoadmapItem, SectionComment,
     ServiceRecord, ShippingPipeline, Team, TenantSettings, VeilAuditRecord, WorkOrder,
+};
+pub use path_guard::{
+    resolve_allowed_roots, validate_workspace_dir, validate_workspace_dir_within,
 };
 pub use pipeline::{
     PipelineError, StageRule, check_role_permission, check_stage_prerequisites, stage_rule,

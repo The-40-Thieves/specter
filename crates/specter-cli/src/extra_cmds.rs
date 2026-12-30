@@ -4,7 +4,8 @@
 use anyhow::Result;
 use specter_analyzer::{
     analyze_knowledge_graph, analyze_symbol_graph, builtin_refactoring_recipes,
-    discover_local_toolchain, run_local_security_scanners, run_refactoring_recipe,
+    discover_local_toolchain, run_local_security_scanners, run_local_security_scanners_within,
+    run_refactoring_recipe,
 };
 use specter_core::veil::{VeilMode, veil_process};
 use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
@@ -49,7 +50,15 @@ pub fn cmd_security_scan(path: &Path, tools_csv: Option<&str>) -> Result<()> {
                 .collect()
         })
         .unwrap_or_default();
-    let res = run_local_security_scanners(path, &requested);
+    let has_env_roots = std::env::var("SPECTER_ALLOWED_WORKSPACES")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+    let res = if has_env_roots {
+        run_local_security_scanners(path, &requested)
+    } else {
+        let canonical = std::fs::canonicalize(path)?;
+        run_local_security_scanners_within(&canonical, std::slice::from_ref(&canonical), &requested)
+    };
     println!("{}", serde_json::to_string_pretty(&res)?);
     Ok(())
 }

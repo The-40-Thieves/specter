@@ -57,28 +57,22 @@ pub fn candidate_bin_dirs() -> Vec<PathBuf> {
                 .join("@opencode-aidesktop"),
         );
     }
-    // Dynamic JDK `bin` directories under E:\Developer Box\Java\*
-    if let Ok(entries) = std::fs::read_dir(r"E:\Developer Box\Java") {
-        let mut jdk_bins: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path().join("bin"))
-            .filter(|p| p.is_dir())
-            .collect();
-        jdk_bins.sort();
-        jdk_bins.reverse(); // Prefer newest JDK version first
-        dirs.extend(jdk_bins);
+    // Environment-driven extra tool directories (platform path-separator list).
+    if let Ok(extra) = std::env::var("SPECTER_EXTRA_BIN_DIRS") {
+        dirs.extend(parse_extra_bin_dirs(&extra));
+    }
+    // Environment-driven JDK root directory (scans `<root>/*/bin`, newest first).
+    if let Ok(jdk_root) = std::env::var("SPECTER_JDK_HOME_ROOT")
+        && !jdk_root.trim().is_empty()
+    {
+        dirs.extend(scan_jdk_bin_dirs(Path::new(&jdk_root)));
+    }
+    if let Ok(java_home) = std::env::var("JAVA_HOME")
+        && !java_home.trim().is_empty()
+    {
+        dirs.push(PathBuf::from(java_home).join("bin"));
     }
     for fixed in [
-        r"E:\Developer Box\Scripts",
-        r"E:\Developer Box\Node\npm-global",
-        r"E:\Developer Box\Terraform",
-        r"E:\Developer Box\Go\bin",
-        r"E:\Developer Box\Deno\bin",
-        r"E:\Developer Box\Flutter\bin",
-        r"E:\Developer Box\JVM\maven\bin",
-        r"E:\Developer Box\JVM\gradle\bin",
-        r"E:\Developer Box\JVM\kotlinc\bin",
-        r"E:\Developer Box\Python\pipx\bin",
         r"C:\Program Files\Git\cmd",
         r"C:\Program Files\GitHub CLI",
         r"C:\Program Files\Docker\Docker\resources\bin",
@@ -86,6 +80,26 @@ pub fn candidate_bin_dirs() -> Vec<PathBuf> {
         dirs.push(PathBuf::from(fixed));
     }
     dirs
+}
+
+fn parse_extra_bin_dirs(raw: &str) -> Vec<PathBuf> {
+    std::env::split_paths(raw)
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect()
+}
+
+fn scan_jdk_bin_dirs(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut jdk_bins: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path().join("bin"))
+        .filter(|p| p.is_dir())
+        .collect();
+    jdk_bins.sort();
+    jdk_bins.reverse(); // Prefer newest JDK version first
+    jdk_bins
 }
 
 fn find_cli_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -296,5 +310,26 @@ mod tests {
         assert!(find_cli_in_dirs("nonexistent-specter-bin", std::slice::from_ref(&dir)).is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_env_extra_bin_dirs_and_scans_jdk_root() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let parsed = parse_extra_bin_dirs(&format!("alpha{sep}{sep}beta"));
+        assert_eq!(parsed, vec![PathBuf::from("alpha"), PathBuf::from("beta")]);
+        assert!(parse_extra_bin_dirs("").is_empty());
+
+        let root = std::env::temp_dir().join(format!("specter-jdk-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let jdk17 = root.join("jdk-17").join("bin");
+        let jdk21 = root.join("jdk-21").join("bin");
+        std::fs::create_dir_all(&jdk17).expect("create jdk17 bin");
+        std::fs::create_dir_all(&jdk21).expect("create jdk21 bin");
+
+        let scanned = scan_jdk_bin_dirs(&root);
+        assert_eq!(scanned, vec![jdk21, jdk17]);
+        assert!(scan_jdk_bin_dirs(&root.join("missing")).is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

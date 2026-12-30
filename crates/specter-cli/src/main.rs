@@ -4,6 +4,7 @@
 
 mod extra_cmds;
 mod integrate;
+mod repo_scaffold;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -182,6 +183,22 @@ enum IntegrateAction {
         client: Option<String>,
         #[arg(long, default_value_t = false)]
         dry_run: bool,
+    },
+    /// Scaffold BOM-free AI instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, Cursor, Copilot, Windsurf).
+    InitRepo {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        #[arg(long, default_value_t = false)]
+        force: bool,
+    },
+    /// Scaffold `.specter/hooks/*.json` and install backed-up `.git/hooks/{pre-commit,post-commit}`.
+    Hooks {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        #[arg(long, env = "SPECTER_SERVER_URL", default_value = "http://127.0.0.1:8080")]
+        server: String,
+        #[arg(long, default_value_t = false)]
+        force: bool,
     },
 }
 
@@ -442,6 +459,12 @@ async fn main() -> Result<()> {
         }
         Commands::Integrate { action: IntegrateAction::Apply { client, dry_run } } => {
             integrate::cmd_integrate_apply(client.as_deref(), dry_run)?;
+        }
+        Commands::Integrate { action: IntegrateAction::InitRepo { dir, force } } => {
+            repo_scaffold::cmd_integrate_init_repo(&dir, force)?;
+        }
+        Commands::Integrate { action: IntegrateAction::Hooks { dir, server, force } } => {
+            repo_scaffold::cmd_integrate_hooks(&dir, &server, force)?;
         }
         Commands::Healthcheck { url } => {
             let client = reqwest::Client::builder()

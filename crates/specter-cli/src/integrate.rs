@@ -1,7 +1,8 @@
 //! Safe, backed-up `specter integrate status` and `specter integrate apply` helpers.
-//! Supports all 11 MCP clients with BOM-free UTF-8 writes and timestamped backups:
+//! Supports all 14 MCP clients with BOM-free UTF-8 writes and timestamped backups:
 //! JSON/JSONC (`claude-code`, `claude-desktop`, `cursor`, `vscode`, `opencode`,
-//! `windsurf`, `gemini`, `antigravity`), TOML (`codex`, `grok`), and YAML (`hermes`).
+//! `windsurf`, `gemini`, `antigravity`, `github-copilot`, `kiro`), TOML (`codex`,
+//! `grok`), and YAML (`hermes`, `continue`).
 
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -9,9 +10,20 @@ use serde_json::{Value, json};
 use specter_analyzer::discover_local_toolchain;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_EXE: &str = "E:/Projects/specter/target/release/specter.exe";
+const FALLBACK_EXE: &str = "E:/Projects/specter/target/release/specter.exe";
 const DEFAULT_APPS_DIR: &str = "E:/Projects/specter/apps/mcp-apps/dist";
 const DEFAULT_DB_URL: &str = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter";
+
+pub(crate) fn resolved_exe() -> String {
+    if let Ok(cur) = std::env::current_exe() {
+        let s = cur.to_string_lossy().replace('\\', "/");
+        let file = cur.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        if (file == "specter.exe" || file == "specter") && !s.contains("/deps/") {
+            return s;
+        }
+    }
+    FALLBACK_EXE.to_string()
+}
 
 pub fn cmd_integrate_status() -> Result<()> {
     let report = discover_local_toolchain();
@@ -81,7 +93,7 @@ fn merge_json_server(path: &Path, root_key: &str, entry: Value, is_jsonc: bool, 
     Ok(())
 }
 
-fn merge_toml_server(path: &Path, dry_run: bool) -> Result<()> {
+fn merge_toml_server(path: &Path, exe: &str, dry_run: bool) -> Result<()> {
     let raw_owned = if path.is_file() {
         std::fs::read_to_string(path)?
     } else {
@@ -97,7 +109,7 @@ fn merge_toml_server(path: &Path, dry_run: bool) -> Result<()> {
         return Ok(());
     }
     let block = format!(
-        "\n[mcp_servers.specter]\ncommand = \"{DEFAULT_EXE}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\nDATABASE_URL = \"{DEFAULT_DB_URL}\"\nSPECTER_MCP_APPS_DIR = \"{DEFAULT_APPS_DIR}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
+        "\n[mcp_servers.specter]\ncommand = \"{exe}\"\nargs = [\"mcp\"]\n\n[mcp_servers.specter.env]\nDATABASE_URL = \"{DEFAULT_DB_URL}\"\nSPECTER_MCP_APPS_DIR = \"{DEFAULT_APPS_DIR}\"\nSPECTER_PERSONAL_MODE = \"true\"\n"
     );
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -108,7 +120,7 @@ fn merge_toml_server(path: &Path, dry_run: bool) -> Result<()> {
     Ok(())
 }
 
-fn merge_hermes_yaml(path: &Path, dry_run: bool) -> Result<()> {
+fn merge_hermes_yaml(path: &Path, exe: &str, dry_run: bool) -> Result<()> {
     if !path.is_file() {
         println!("Skipped {} (config file not found)", path.display());
         return Ok(());
@@ -130,7 +142,7 @@ fn merge_hermes_yaml(path: &Path, dry_run: bool) -> Result<()> {
         return Ok(());
     }
     let block = format!(
-        "  specter:\n    command: \"{DEFAULT_EXE}\"\n    args:\n      - \"mcp\"\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+        "  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
     );
     let mut updated = String::new();
     let mut inserted = false;
@@ -157,6 +169,37 @@ fn merge_hermes_yaml(path: &Path, dry_run: bool) -> Result<()> {
     Ok(())
 }
 
+fn write_continue_yaml(path: &Path, exe: &str, dry_run: bool) -> Result<()> {
+    if path.is_file() {
+        let raw_owned = std::fs::read_to_string(path)?;
+        let raw = strip_bom(&raw_owned);
+        let already = raw
+            .lines()
+            .any(|l| {
+                let t = l.trim().trim_start_matches('-').trim();
+                matches!(t, "name: specter" | "name: \"specter\"" | "name: 'specter'")
+            });
+        if already && !raw_owned.starts_with('\u{feff}') {
+            println!("Already registered in {}", path.display());
+            return Ok(());
+        }
+    }
+    if dry_run {
+        println!("[dry-run] would write Continue MCP YAML at {}", path.display());
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    backup_file(path)?;
+    let content = format!(
+        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp\n    env:\n      DATABASE_URL: \"{DEFAULT_DB_URL}\"\n      SPECTER_MCP_APPS_DIR: \"{DEFAULT_APPS_DIR}\"\n      SPECTER_PERSONAL_MODE: \"true\"\n"
+    );
+    std::fs::write(path, content)?;
+    println!("Updated {} (Continue schema v1 mcpServers)", path.display());
+    Ok(())
+}
+
 fn should_apply(client: Option<&str>, name: &str) -> bool {
     match client {
         None | Some("all") => true,
@@ -165,6 +208,7 @@ fn should_apply(client: Option<&str>, name: &str) -> bool {
 }
 
 pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
+    let exe = resolved_exe();
     let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
     let appdata = std::env::var("APPDATA").unwrap_or_default();
     let localapp = std::env::var("LOCALAPPDATA").unwrap_or_default();
@@ -173,11 +217,11 @@ pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
         "SPECTER_MCP_APPS_DIR": DEFAULT_APPS_DIR,
         "SPECTER_PERSONAL_MODE": "true"
     });
-    let std_entry = json!({ "command": DEFAULT_EXE, "args": ["mcp"], "env": env_obj });
-    let vscode_entry = json!({ "type": "stdio", "command": DEFAULT_EXE, "args": ["mcp"], "env": env_obj });
+    let std_entry = json!({ "command": exe, "args": ["mcp"], "env": env_obj });
+    let vscode_entry = json!({ "type": "stdio", "command": exe, "args": ["mcp"], "env": env_obj });
     let opencode_entry = json!({
         "type": "local",
-        "command": [DEFAULT_EXE, "mcp"],
+        "command": [exe, "mcp"],
         "environment": env_obj,
         "enabled": true
     });
@@ -190,7 +234,9 @@ pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
         ("gemini", PathBuf::from(format!(r"{home}\.gemini\settings.json")), "mcpServers", std_entry.clone(), false),
         ("vscode", PathBuf::from(format!(r"{appdata}\Code\User\mcp.json")), "servers", vscode_entry, false),
         ("opencode", PathBuf::from(format!(r"{home}\.config\opencode\opencode.jsonc")), "mcp", opencode_entry, true),
-        ("antigravity", PathBuf::from(format!(r"{home}\.gemini\config\plugins\specter\mcp_config.json")), "mcpServers", std_entry, false),
+        ("antigravity", PathBuf::from(format!(r"{home}\.gemini\config\plugins\specter\mcp_config.json")), "mcpServers", std_entry.clone(), false),
+        ("github-copilot", PathBuf::from(format!(r"{home}\.copilot\mcp-config.json")), "mcpServers", std_entry.clone(), false),
+        ("kiro", PathBuf::from(format!(r"{home}\.kiro\settings\mcp.json")), "mcpServers", std_entry, false),
     ];
 
     for (name, path, key, entry, is_jsonc) in json_targets {
@@ -209,15 +255,22 @@ pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
         if !should_apply(client, name) {
             continue;
         }
-        if let Err(e) = merge_toml_server(&path, dry_run) {
+        if let Err(e) = merge_toml_server(&path, &exe, dry_run) {
             eprintln!("WARN skipped {name}: {e}");
         }
     }
 
     if should_apply(client, "hermes") {
         let hermes_path = PathBuf::from(format!(r"{localapp}\Hermes\config.yaml"));
-        if let Err(e) = merge_hermes_yaml(&hermes_path, dry_run) {
+        if let Err(e) = merge_hermes_yaml(&hermes_path, &exe, dry_run) {
             eprintln!("WARN skipped hermes: {e}");
+        }
+    }
+
+    if should_apply(client, "continue") {
+        let continue_path = PathBuf::from(format!(r"{home}\.continue\mcpServers\specter.yaml"));
+        if let Err(e) = write_continue_yaml(&continue_path, &exe, dry_run) {
+            eprintln!("WARN skipped continue: {e}");
         }
     }
     Ok(())

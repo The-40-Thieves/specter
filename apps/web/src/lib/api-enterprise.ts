@@ -13,7 +13,27 @@ export interface AgentConfigStatus {
   client: string;
   config_path: string;
   exists: boolean;
+  valid_syntax?: boolean;
+  syntax_error?: string | null;
   specter_registered: boolean;
+}
+
+export interface IdeClientConfig {
+  id: string;
+  name: string;
+  command?: string;
+  config_path?: string;
+  stdio_config: string;
+  http_config: string;
+}
+
+export interface EcosystemTemplateConfig {
+  id: string;
+  name: string;
+  config_path: string;
+  format: string;
+  stdio_config: string;
+  http_config: string;
 }
 
 export interface LocalToolchainReport {
@@ -148,6 +168,12 @@ export const enterpriseApi = {
     efetch<{ result: { transformed: string; action: string; counts: Record<string, number> } }>("/api/v1/veil/inspect", { method: "POST", body: JSON.stringify({ text, mode }) }),
   getInsights: () => efetch<{ insights: Record<string, number> }>("/api/v1/analytics/insights"),
   getConnectorCatalog: () => efetch<{ connectors: ConnectorCatalogItem[] }>("/api/v1/connectors/catalog"),
-  getIdeConfigs: () => efetch<{ server_exe: string; clients: Array<{ id: string; name: string; command?: string; config_path?: string }> }>("/api/v1/integrations/ide-configs"),
+  getIdeConfigs: () =>
+    efetch<{
+      server_exe: string;
+      remote_mcp_url: string;
+      clients: IdeClientConfig[];
+      ecosystem_templates: EcosystemTemplateConfig[];
+    }>("/api/v1/integrations/ide-configs"),
   listAgentRuns: () => efetch<{ runs: Array<{ id: string; runner: string; status: string; branch_name: string | null; duration_ms: number; created_at: string }> }>("/api/v1/agent-runs"),
 };

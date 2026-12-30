@@ -43,11 +43,10 @@ const KNOWN_TOOLS: &[(&str, &str, &str)] = &[
     ("grok", "ai_agents", "Coding Agent runner + MCP client"),
     ("hermes", "ai_agents", "Coding Agent runner + MCP client"),
     ("opencode", "ai_agents", "OpenCode AI coding agent + MCP client"),
-    ("gemini", "ai_agents", "MCP client + Gemini CLI"),
+    ("gemini", "ai_agents", "Coding Agent runner (CLI + ACP) + MCP client"),
     ("agy", "ai_agents", "Antigravity IDE CLI + MCP plugin host"),
     ("cursor", "ai_agents", "IDE + MCP client"),
     ("code", "ai_agents", "VS Code IDE + MCP client"),
-    ("jules", "ai_agents", "Async cloud coding agent"),
     ("trivy", "security_scanners", "Container/FS/CVE scanner bridge"),
     ("gitleaks", "security_scanners", "Secret leak scanner bridge"),
     ("osv-scanner", "security_scanners", "Open-source CVE scanner bridge"),
@@ -168,13 +167,25 @@ fn validate_agent_config(path: &Path, raw_bytes: &[u8]) -> (bool, Option<String>
         },
         "toml" => (true, None, raw.contains("[mcp_servers.specter]")),
         "yaml" | "yml" => {
-            let in_mcp = raw
+            if raw.lines().any(|l| l.starts_with('\t')) {
+                return (false, Some("YAML syntax error: tab indentation".into()), false);
+            }
+            let in_hermes = raw
                 .lines()
                 .skip_while(|l| l.trim() != "mcp_servers:")
                 .skip(1)
-                .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('\t'))
+                .take_while(|l| l.is_empty() || l.starts_with(' '))
                 .any(|l| l.trim() == "specter:");
-            (true, None, in_mcp)
+            let in_continue = raw
+                .lines()
+                .skip_while(|l| l.trim() != "mcpServers:")
+                .skip(1)
+                .take_while(|l| l.is_empty() || l.starts_with(' ') || l.trim_start().starts_with('-'))
+                .any(|l| {
+                    let t = l.trim().trim_start_matches('-').trim();
+                    matches!(t, "name: specter" | "name: \"specter\"" | "name: 'specter'")
+                });
+            (true, None, in_hermes || in_continue)
         }
         _ => (true, None, raw.contains("specter")),
     }
@@ -196,6 +207,9 @@ fn check_agent_config_statuses() -> Vec<AgentConfigStatus> {
         ("opencode", format!(r"{home}\.config\opencode\opencode.jsonc")),
         ("windsurf", format!(r"{home}\.codeium\windsurf\mcp_config.json")),
         ("antigravity", format!(r"{home}\.gemini\config\plugins\specter\mcp_config.json")),
+        ("github-copilot", format!(r"{home}\.copilot\mcp-config.json")),
+        ("kiro", format!(r"{home}\.kiro\settings\mcp.json")),
+        ("continue", format!(r"{home}\.continue\mcpServers\specter.yaml")),
     ];
     candidates
         .into_iter()
@@ -253,5 +267,26 @@ mod tests {
         assert!(valid2);
         assert!(err2.is_none());
         assert!(reg2);
+    }
+
+    #[test]
+    fn validates_continue_and_hermes_yaml_configs() {
+        let continue_yaml = b"name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: specter.exe\n    args:\n      - mcp\n";
+        let (v, e, reg) = validate_agent_config(Path::new("specter.yaml"), continue_yaml);
+        assert!(v);
+        assert!(e.is_none());
+        assert!(reg);
+
+        let hermes_yaml = b"mcp_servers:\n  specter:\n    command: specter.exe\n";
+        let (vh, eh, regh) = validate_agent_config(Path::new("config.yaml"), hermes_yaml);
+        assert!(vh);
+        assert!(eh.is_none());
+        assert!(regh);
+
+        let bad_yaml = b"mcpServers:\n\t- name: specter\n";
+        let (vb, eb, regb) = validate_agent_config(Path::new("specter.yaml"), bad_yaml);
+        assert!(!vb);
+        assert!(eb.unwrap().contains("tab"));
+        assert!(!regb);
     }
 }

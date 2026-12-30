@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "specter-reminder",
+            "type": "command",
+            "command": "echo '[specter] Verify edits with specter scan . and cargo/npm checks'"
+          }
+        ]
+      }
+    ]
+  }
+}

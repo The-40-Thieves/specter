@@ -1,12 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { enterpriseApi, type AgentConfigStatus, type ConnectorCatalogItem } from "@/lib/api-enterprise";
+import {
+  enterpriseApi,
+  type AgentConfigStatus,
+  type ConnectorCatalogItem,
+  type EcosystemTemplateConfig,
+  type IdeClientConfig,
+} from "@/lib/api-enterprise";
 import { extendedApi } from "@/lib/api-extended";
+import { IdeConnectPanel } from "@/components/IdeConnectPanel";
 
 export default function IntegrationsPage() {
   const [connectors, setConnectors] = useState<ConnectorCatalogItem[]>([]);
-  const [ideClients, setIdeClients] = useState<Array<{ id: string; name: string; command?: string; config_path?: string }>>([]);
+  const [serverExe, setServerExe] = useState("");
+  const [remoteMcpUrl, setRemoteMcpUrl] = useState("");
+  const [ideClients, setIdeClients] = useState<IdeClientConfig[]>([]);
+  const [ecosystemTemplates, setEcosystemTemplates] = useState<EcosystemTemplateConfig[]>([]);
   const [statuses, setStatuses] = useState<AgentConfigStatus[]>([]);
   const [mcpCatalog, setMcpCatalog] = useState<Array<{ id: string; slug: string; name: string; transport: string; endpoint_or_cmd: string }>>([]);
   const [a2aAgents, setA2aAgents] = useState<Array<{ id: string; slug: string; name: string; agent_card_url: string; protocol_version: string }>>([]);
@@ -24,7 +34,10 @@ export default function IntegrationsPage() {
     ])
       .then(([c, ide, lt, mc, a2a, ar]) => {
         setConnectors(c.connectors);
+        setServerExe(ide.server_exe);
+        setRemoteMcpUrl(ide.remote_mcp_url);
         setIdeClients(ide.clients);
+        setEcosystemTemplates(ide.ecosystem_templates ?? []);
         setStatuses(lt.toolchain.agent_configs);
         setMcpCatalog(mc.entries);
         setA2aAgents(a2a.agents);
@@ -37,29 +50,16 @@ export default function IntegrationsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Integrations, Connectors &amp; Connect IDE</h1>
-        <p className="text-sm text-muted">MCP registration across Claude Code/Desktop, Codex/ChatGPT, Grok Build, Hermes Agent, Gemini CLI, Cursor, VS Code, OpenCode, Windsurf, and Antigravity — plus 35+ enterprise connectors.</p>
+        <p className="text-sm text-muted">MCP registration across 14 local AI coding clients (Claude Code/Desktop, Codex/ChatGPT, Grok Build, Hermes Agent, Gemini CLI, Cursor, VS Code, OpenCode, Windsurf, Antigravity, GitHub Copilot, Kiro, Continue.dev), 5 ecosystem templates, and 35+ enterprise connectors.</p>
       </div>
       {error && <div className="rounded border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{error}</div>}
-      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <h2 className="font-semibold">AI Coding Agents &amp; Desktop Apps (Live Status)</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {ideClients.map((c) => {
-            const st = statuses.find((s) => s.client === c.id);
-            return (
-              <div key={c.id} className="rounded-lg border border-border bg-elevated p-4 space-y-1 text-xs">
-                <div className="flex justify-between items-center">
-                  <span className="font-semibold text-sm">{c.name}</span>
-                  <span className={st?.specter_registered ? "text-ok font-semibold" : "text-warn"}>
-                    {st?.specter_registered ? "REGISTERED" : st?.exists ? "not registered" : "not installed"}
-                  </span>
-                </div>
-                {c.config_path && <div className="font-mono text-muted truncate">{c.config_path}</div>}
-                {c.command && <code className="block rounded bg-surface p-2 text-[11px] overflow-x-auto">{c.command}</code>}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      <IdeConnectPanel
+        serverExe={serverExe}
+        remoteMcpUrl={remoteMcpUrl}
+        clients={ideClients}
+        ecosystemTemplates={ecosystemTemplates}
+        statuses={statuses}
+      />
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
         <h2 className="font-semibold">Enterprise Connector Catalog ({connectors.length})</h2>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

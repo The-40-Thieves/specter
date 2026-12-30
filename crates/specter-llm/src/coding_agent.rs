@@ -1,6 +1,6 @@
 //! Multi-Harness Coding Agent dispatcher supporting `claude`, `codex`, `grok`,
-//! `hermes`, native **ACP** (`acp`, `opencode-acp`, `acp:<binary>`), and safe
-//! deterministic `mock` execution.
+//! `hermes`, `gemini`, native **ACP** (`acp`, `opencode-acp`, `gemini-acp`,
+//! `acp:<binary>`), and safe deterministic `mock` execution.
 //!
 //! Defaults to `dry_run = true`. Supports isolated **Git worktrees**, optional
 //! verification commands, `[WO-XXX]` auto-commits, and optional `gh pr create`.
@@ -21,7 +21,7 @@ const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 180;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodingAgentRequest {
-    pub runner: String, // claude | codex | grok | hermes | acp | opencode-acp | acp:<bin> | mock
+    pub runner: String, // claude | codex | grok | hermes | gemini | acp | opencode-acp | gemini-acp | acp:<bin> | mock
     pub story_code: String,
     pub prompt: String,
     pub repo_path: String,
@@ -105,11 +105,11 @@ fn resolve_acp_command(runner: &str, override_cmd: Option<&str>) -> Option<(Stri
         return Some((bin, args));
     }
     let lower = runner.trim().to_ascii_lowercase();
-    if lower == "opencode-acp" {
+    if lower == "opencode-acp" || lower == "acp" {
         return Some(("opencode".into(), vec!["acp".into()]));
     }
-    if lower == "acp" {
-        return Some(("opencode".into(), vec!["acp".into()]));
+    if lower == "gemini-acp" {
+        return Some(("gemini".into(), vec!["--acp".into()]));
     }
     if let Some(rest) = lower.strip_prefix("acp:") {
         let mut parts = rest.split_whitespace();
@@ -126,6 +126,7 @@ fn build_argv(runner: &str, governed_prompt: &str) -> (&'static str, Vec<String>
         "codex" => ("codex", vec!["exec".into(), governed_prompt.into()]),
         "grok" => ("grok", vec!["--no-auto-update".into(), "-p".into(), governed_prompt.into(), "--output-format".into(), "json".into()]),
         "hermes" => ("hermes", vec!["-z".into(), governed_prompt.into()]),
+        "gemini" => ("gemini", vec!["-p".into(), governed_prompt.into(), "--output-format".into(), "json".into()]),
         _ => ("mock", vec!["simulate".into(), governed_prompt.into()]),
     }
 }
@@ -339,7 +340,9 @@ mod tests {
         assert_eq!(env_overrides_for("codex"), vec![("TERM", "xterm-256color")]);
         assert_eq!(build_argv("hermes", "ship it").1[0], "-z");
         assert_eq!(build_argv("grok", "ship it").1[0], "--no-auto-update");
+        assert_eq!(build_argv("gemini", "ship it"), ("gemini", vec!["-p".into(), "ship it".into(), "--output-format".into(), "json".into()]));
         assert_eq!(resolve_acp_command("opencode-acp", None), Some(("opencode".into(), vec!["acp".into()])));
+        assert_eq!(resolve_acp_command("gemini-acp", None), Some(("gemini".into(), vec!["--acp".into()])));
         assert_eq!(resolve_acp_command("acp:my-agent --stdio", None), Some(("my-agent".into(), vec!["--stdio".into()])));
     }
 

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preCommit": [
+      {
+        "type": "command",
+        "bash": "gitleaks protect --staged --no-banner --redact",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

@@ -84,9 +84,7 @@ pub fn candidate_bin_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Locate a binary in `PATH` or known local engineering install directories.
-#[must_use]
-pub fn find_cli(name: &str) -> Option<PathBuf> {
+fn find_cli_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let p_in = Path::new(name);
     if p_in.components().count() > 1 && p_in.is_file() {
         return Some(p_in.to_path_buf());
@@ -96,15 +94,29 @@ pub fn find_cli(name: &str) -> Option<PathBuf> {
     } else {
         &[""]
     };
-    for dir in candidate_bin_dirs() {
-        for ext in exts {
-            let p = dir.join(format!("{name}{ext}"));
-            if p.is_file() {
-                return Some(p);
+    let aliases: &[&str] = if name == "opencode" {
+        &["opencode", "opencode-cli"]
+    } else {
+        std::slice::from_ref(&name)
+    };
+    for alias in aliases {
+        for dir in dirs {
+            for ext in exts {
+                let p = dir.join(format!("{alias}{ext}"));
+                if p.is_file() {
+                    return Some(p);
+                }
             }
         }
     }
     None
+}
+
+/// Locate a binary in `PATH` or known local engineering install directories.
+#[must_use]
+pub fn find_cli(name: &str) -> Option<PathBuf> {
+    let dirs = candidate_bin_dirs();
+    find_cli_in_dirs(name, &dirs)
 }
 
 /// Build `(program, argv)` wrapping Windows `.cmd`/`.bat`/`.ps1` shims safely.
@@ -250,5 +262,21 @@ mod tests {
             assert!(to.timed_out);
             assert!(!to.success);
         }
+    }
+
+    #[test]
+    fn find_cli_resolves_opencode_cli_alias() {
+        let dir = std::env::temp_dir().join(format!("specter-alias-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let bin_name = if cfg!(windows) { "opencode-cli.exe" } else { "opencode-cli" };
+        let fake = dir.join(bin_name);
+        std::fs::write(&fake, b"").expect("write fake bin");
+
+        let found = find_cli_in_dirs("opencode", std::slice::from_ref(&dir));
+        assert_eq!(found.as_deref(), Some(fake.as_path()));
+        assert!(find_cli_in_dirs("nonexistent-specter-bin", std::slice::from_ref(&dir)).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

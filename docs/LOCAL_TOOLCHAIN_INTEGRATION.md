@@ -29,5 +29,5 @@ All configs point to `E:/Projects/specter/target/release/specter.exe mcp` with `
 | **Quality / A11y / QA** | `axe`, `html-validate`, `design.md`, `ruff`, `mypy`, `basedpyright`, `pytest`, `biome`, `eslint`, `prettier`, `tsc`, `playwright` | CI & pre-gate verification runners |
 | **Cloud & IaC** | `gcloud`, `gsutil`, `bq`, `aws`, `oci`, `firebase`, `supabase`, `neonctl`, `vercel`, `railway`, `wrangler`, `terraform` | Cloud Blueprint IaC validation, multi-cloud deploy targets, Neon/Supabase RLS targets |
 | **Containers & DB** | `docker`, `kubectl`, `psql`, `sqlite3` | Local Postgres 17 + PgBouncer, K8s rollout, schema inspection |
-| **VCS & Ecosystem** | `git`, `gh`, `jules`, `mcpvault`, `reliquary-tc`, `obsidian-tc` | Git co-change/commit provenance, GitHub sync, KB & vault peers |
+| **VCS & Ecosystem** | `git`, `gh`, `mcpvault`, `reliquary-tc`, `obsidian-tc` | Git co-change/commit provenance, GitHub sync, KB & vault peers |
 | **Languages** | `rustc`/`cargo`, `node`/`npm`/`pnpm`/`yarn`/`bun`/`deno`, `python`/`uv`/`poetry`, `go`, `java`/`mvn`/`gradle`, `dotnet`, `dart`/`flutter`, `zig` | Full polyglot build/test & AST expansion targets |

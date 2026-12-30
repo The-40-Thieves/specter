@@ -48,7 +48,7 @@ export default function WorkbenchPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Review Workbench &amp; Coding Agents</h1>
-        <p className="text-sm text-muted">Run installed local security CLIs (<code>gitleaks</code>, <code>trivy</code>, <code>cargo-audit</code>, <code>bandit</code>) and preview Work Orders for Claude Code, Codex, Grok Build, or Hermes Agent.</p>
+        <p className="text-sm text-muted">Run installed local security CLIs (<code>gitleaks</code>, <code>trivy</code>, <code>cargo-audit</code>, <code>bandit</code>) and preview Work Orders for Claude Code, Codex, Grok Build, Hermes Agent, Gemini CLI, or OpenCode ACP.</p>
       </div>
       {error && <div className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{error}</div>}
 
@@ -92,6 +92,8 @@ export default function WorkbenchPage() {
             <option value="codex">OpenAI Codex CLI</option>
             <option value="grok">Grok Build CLI</option>
             <option value="hermes">Hermes Agent CLI</option>
+            <option value="gemini">Gemini CLI</option>
+            <option value="gemini-acp">Gemini ACP (JSON-RPC)</option>
             <option value="acp">OpenCode ACP (JSON-RPC)</option>
             <option value="mock">Mock Simulator</option>
           </select>

@@ -308,8 +308,9 @@ async fn main() -> Result<()> {
             } else {
                 println!("SpecterScore™ — {}", report.repo_path);
                 println!(
-                    "Overall Score: {:.1}/100  (NIST Grade: {})",
-                    report.overall_score, report.nist_grade
+                    "Overall Score: {}  (NIST Grade: {})",
+                    report.score_label(),
+                    report.nist_grade
                 );
                 println!(
                     "Files: {}  Lines: {}  Tests: {}  Functions: {}  Avg Complexity: {:.1}",

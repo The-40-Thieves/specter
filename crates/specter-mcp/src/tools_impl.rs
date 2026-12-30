@@ -11,7 +11,7 @@ use rmcp::{
     model::{CallToolResult, ContentBlock},
 };
 use serde_json::json;
-use specter_analyzer::scan_repository;
+use specter_analyzer::{SpecterScoreReport, scan_repository};
 use specter_connectors::{sync_github_or_dry_run, sync_linear_or_dry_run};
 use specter_core::{
     DeliveryAttestationInput, GateAttestationInput, Stage, check_role_permission,
@@ -22,6 +22,29 @@ use specter_policy::{builtin_policy_packs, evaluate_policies};
 use std::collections::HashSet;
 use std::path::Path;
 use uuid::Uuid;
+
+/// Both score tools enforce the workspace boundary before calling the CLI analyzer.
+#[tracing::instrument(level = "debug", skip_all)]
+fn scan_workspace(target: &str) -> Result<SpecterScoreReport, McpError> {
+    let path = specter_core::validate_workspace_dir(Path::new(target))
+        .map_err(|e| McpError::invalid_params(e, None))?;
+    let report =
+        scan_repository(&path).map_err(|e| McpError::internal_error(e.to_string(), None))?;
+    tracing::debug!(
+        score = report.overall_score,
+        files = report.metrics.files_scanned,
+        evidence = report.metrics.maintenance_evidence.is_some(),
+        "MCP repository scan complete"
+    );
+    Ok(report)
+}
+
+fn score_payload(report: &SpecterScoreReport) -> Result<serde_json::Value, McpError> {
+    report.to_json_value().map_err(|e| {
+        tracing::error!(error = %e, "Failed to encode MCP score report");
+        McpError::internal_error("Failed to encode score report", None)
+    })
+}
 
 impl SpecterMcpServer {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -62,15 +85,14 @@ impl SpecterMcpServer {
         p: OpenScorePaneParams,
     ) -> Result<CallToolResult, McpError> {
         let target = p.path.unwrap_or_else(|| ".".to_string());
-        let (text, sc) = match specter_core::validate_workspace_dir(Path::new(&target))
-            .and_then(|valid| scan_repository(&valid).map_err(|e| e.to_string()))
-        {
+        let (text, sc) = match scan_workspace(&target) {
             Ok(report) => (
                 format!(
-                    "SpecterScore™ {:.1}/100 (NIST {})",
-                    report.overall_score, report.nist_grade
+                    "SpecterScore™ {} (NIST {})",
+                    report.score_label(),
+                    report.nist_grade
                 ),
-                serde_json::to_value(&report).unwrap_or(json!({})),
+                score_payload(&report)?,
             ),
             Err(e) => (
                 format!("SpecterScore™ ready (scan error for '{target}': {e})"),
@@ -153,10 +175,8 @@ impl SpecterMcpServer {
         &self,
         p: ScanRepoParams,
     ) -> Result<CallToolResult, McpError> {
-        let valid_path = specter_core::validate_workspace_dir(Path::new(&p.path))
-            .map_err(|e| McpError::invalid_params(e, None))?;
-        let report = scan_repository(&valid_path)
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let report = scan_workspace(&p.path)?;
+        let payload = score_payload(&report)?;
         if let (Some(db), Some(pid_str)) = (&self.state.db, &p.project_id)
             && let Ok(project_id) = Uuid::parse_str(pid_str)
             && let Err(e) = db
@@ -167,24 +187,24 @@ impl SpecterMcpServer {
                     None,
                     report.overall_score,
                     &report.nist_grade,
-                    &serde_json::to_value(&report.dimensions).unwrap_or(json!({})),
-                    &serde_json::to_value(&report.findings).unwrap_or(json!([])),
-                    &serde_json::to_value(&report.metrics).unwrap_or(json!({})),
+                    &payload["dimensions"],
+                    &payload["findings"],
+                    &payload["metrics"],
                 )
                 .await
         {
             tracing::warn!(%project_id, error = %e, "failed to persist repo scan from MCP");
         }
         let text = format!(
-            "SpecterScore™ for {}: {:.1}/100 (NIST Grade {}) — {} files scanned, {} findings",
+            "SpecterScore™ for {}: {} (NIST Grade {}) — {} files scanned, {} findings",
             report.repo_path,
-            report.overall_score,
+            report.score_label(),
             report.nist_grade,
             report.metrics.files_scanned,
             report.findings.len()
         );
         let mut res = CallToolResult::success(vec![ContentBlock::text(text)]);
-        res.structured_content = Some(serde_json::to_value(&report).unwrap_or(json!({})));
+        res.structured_content = Some(payload);
         res.meta = Some(score_inline_meta());
         Ok(res)
     }

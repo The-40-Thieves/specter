@@ -220,10 +220,13 @@ async fn stateless_2026_07_28_discover_skills_and_tasks_lifecycle() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let done = completed.expect("task reached completed state");
-    let score = done["result"]["result"]["structuredContent"]["overall_score"]
-        .as_f64()
-        .expect("overall_score present");
-    assert!(score > 0.0);
+    let report = &done["result"]["result"]["structuredContent"];
+    let expected = specter_analyzer::scan_repository(std::path::Path::new(".")).unwrap();
+    let cli: Value = serde_json::from_str(&serde_json::to_string(&expected).unwrap()).unwrap();
+    assert!(report["metrics"]["maintenance_evidence"].is_object());
+    for key in ["overall_score", "dimensions", "metrics", "findings"] {
+        assert_eq!(report[key], cli[key], "async MCP and CLI differ on {key}");
+    }
 
     // 6. tasks/cancel ack returns HTTP 200 + resultType == "complete".
     let (cancel_st, cancel_resp) = post_mcp(

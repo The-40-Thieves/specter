@@ -23,6 +23,8 @@ Change shared Rust requirements in the workspace manifest. Regenerate the lockfi
 
 Run `cargo run --locked --bin specter -- scan . --format json` with the checkout's CLI. Look for `metrics.maintenance_evidence` to identify the revised rubric. Reports without that object predate the revision. Compare revisions with the same binary to isolate code changes. The dimension weights and branch complexity formula are unchanged.
 
+The CLI and both MCP score tools share one analyzer. After changing it, rebuild the executable configured in your MCP client with `cargo build --release --locked --bin specter` and reconnect the Specter server in that client. Running stdio processes keep their old code until restarted. From the repository root, run `node scripts/verify-score-parity.mjs target/release/specter` (append `.exe` on Windows) to compare a fresh server's scan and score pane with the CLI. CI runs this check on the debug build. If the fresh server matches but your client differs, check the configured executable and the scan root.
+
 | Dimension | Evidence and limits |
 | --- | --- |
 | Complexity | Averages recognized branch nodes per function across the scan. One branch per function or less earns full credit. Review individual complex functions separately. |

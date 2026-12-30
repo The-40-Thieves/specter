@@ -187,3 +187,17 @@ pub struct SpecterScoreReport {
     /// Up to 25 source excerpts for analysis. Treat them as repository content.
     pub extracted_sql_snippets: Vec<String>,
 }
+
+impl SpecterScoreReport {
+    /// Display the weighted score consistently in CLI and MCP summaries.
+    pub fn score_label(&self) -> String {
+        format!("{:.1}/100", self.overall_score)
+    }
+
+    /// Preserve the CLI JSON representation when a transport needs a JSON value.
+    /// Direct conversion with `to_value` widens f32 scores such as 99.7 to
+    /// 99.69999694824219 before encoding them on the wire.
+    pub fn to_json_value(&self) -> serde_json::Result<serde_json::Value> {
+        serde_json::from_slice(&serde_json::to_vec(self)?)
+    }
+}

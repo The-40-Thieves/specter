@@ -1,0 +1,16 @@
+[package]
+name = "specter-jcs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Plain JSON and RFC 8785 JCS canonicalization + SHA-256 digests (derived from The-40-Thieves/caravanserai)"
+
+[dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+hex.workspace = true
+
+[lints]
+workspace = true

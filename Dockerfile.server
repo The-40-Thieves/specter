@@ -1,0 +1,28 @@
+# Multi-stage hardened build for specter-server (Axum API + Streamable HTTP /mcp)
+FROM rust:1.88-slim AS builder
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
+
+COPY Cargo.toml Cargo.lock* ./
+COPY crates ./crates
+COPY db ./db
+COPY policies ./policies
+
+RUN cargo build --release --locked --bin specter || cargo build --release --bin specter
+
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+WORKDIR /app
+
+COPY --from=builder /app/target/release/specter /usr/local/bin/specter
+COPY --from=builder /app/policies /app/policies
+COPY apps/mcp-apps/dist /app/apps/mcp-apps/dist
+
+ENV SPECTER_HOST=0.0.0.0
+ENV SPECTER_PORT=8080
+ENV SPECTER_PERSONAL_MODE=false
+ENV SPECTER_MCP_APPS_DIR=/app/apps/mcp-apps/dist
+
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT ["/usr/local/bin/specter", "serve"]

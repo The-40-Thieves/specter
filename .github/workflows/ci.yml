@@ -1,0 +1,61 @@
+name: Specter CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test + Postgres 17 RLS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: specter
+          POSTGRES_USER: specter_admin
+          POSTGRES_PASSWORD: specter_dev_admin_pw
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd "pg_isready -U specter_admin -d specter"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_ADMIN_URL: postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter
+      DATABASE_URL: postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Initialize unprivileged specter_app role
+        run: |
+          psql "$DATABASE_ADMIN_URL" -f db/init/00_roles.sql
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy strict
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Workspace tests (including live RLS isolation)
+        run: cargo test --workspace
+
+  web:
+    name: Web & MCP Apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:mcp-apps
+      - run: npm run typecheck:web
+      - run: npm run build:web

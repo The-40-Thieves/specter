@@ -1,0 +1,7 @@
+Specter
+Copyright 2026 Suavecito / The 40 Thieves
+
+This product includes software derived from The-40-Thieves/caravanserai
+(crates/jcs — RFC 8785 JSON Canonicalization Scheme, Apache-2.0 License),
+and architectural patterns adapted from The-40-Thieves/agent-graph and
+The-40-Thieves/reliquary-tc (both Apache-2.0 License).

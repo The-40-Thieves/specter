@@ -1,0 +1,25 @@
+# Rust
+/target
+Cargo.lock
+
+# Node / Next / Vite
+node_modules/
+.next/
+out/
+apps/mcp-apps/dist/
+apps/web/.next/
+*.tsbuildinfo
+
+# Secrets & local state
+.env
+.env.local
+.env.*.local
+.specter/keys/
+*.key
+*.pem
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

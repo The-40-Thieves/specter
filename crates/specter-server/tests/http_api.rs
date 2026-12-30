@@ -1,0 +1,221 @@
+//! End-to-end Axum HTTP integration tests covering RBAC enforcement, Prometheus `/metrics`,
+//! `X-Request-Id`, Work Orders + batch plan, Snapshots + fork, Comments + resolve,
+//! Review Board, SpecterVeil, Templates (28), Frameworks (9), Custom Stage validation,
+//! Roadmap bulk import, and Shipping Pipelines against live Postgres 17.
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use serde_json::{Value, json};
+use specter_core::{Ed25519Signer, domain::PERSONAL_ORG_ID};
+use specter_db::SpecterDb;
+use specter_llm::{LlmConfig, LlmRouter};
+use specter_server::{AppState, auth::AuthConfig, build_router};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+async fn send_json(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    role: &str,
+    body: Option<Value>,
+) -> (StatusCode, Option<String>, String) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-specter-dev-role", role);
+    let req_body = if let Some(val) = body {
+        builder = builder.header(header::CONTENT_TYPE, "application/json");
+        Body::from(val.to_string())
+    } else {
+        Body::empty()
+    };
+    let resp = app.clone().oneshot(builder.body(req_body).unwrap()).await.unwrap();
+    let status = resp.status();
+    let req_id = resp
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap();
+    (status, req_id, String::from_utf8_lossy(&bytes).to_string())
+}
+
+#[tokio::test]
+async fn full_http_api_rbac_metrics_and_workflows() {
+    let admin_url = std::env::var("DATABASE_ADMIN_URL")
+        .unwrap_or_else(|_| "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into());
+    let app_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into());
+    let admin_db = SpecterDb::connect(&admin_url, 2).await.expect("admin pg connect");
+    admin_db.run_migrations().await.expect("migrations");
+    admin_db
+        .ensure_org_admin(PERSONAL_ORG_ID, "personal", "Personal", "enterprise")
+        .await
+        .unwrap();
+    let db = SpecterDb::connect(&app_url, 4).await.expect("app pg connect");
+
+    let state = AppState {
+        db,
+        auth: AuthConfig::from_env(),
+        signer: Arc::new(Ed25519Signer::generate("http-test-v1").unwrap()),
+        llm: LlmRouter::new(LlmConfig::mock()).unwrap(),
+        neon: None,
+        github_webhook_secret: None,
+        linear_webhook_secret: None,
+    };
+    let app = build_router(state);
+
+    // 1. Health + X-Request-Id + Prometheus /metrics
+    let (st, rid, body) = send_json(&app, "GET", "/api/v1/health", "owner", None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(rid.is_some());
+    let (st, _, metrics_body) = send_json(&app, "GET", "/metrics", "owner", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(metrics_body.contains("specter_http_requests_total"));
+
+    // 2. RBAC: Viewer MUST receive 403 on write/admin endpoints
+    let (st, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/v1/settings/tenant",
+        "viewer",
+        Some(json!({ "default_model_tier": "fast", "feature_flags_json": {} })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/v1/services",
+        "viewer",
+        Some(json!({ "slug": "v-denied", "name": "Denied" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // 3. Templates (28) & Frameworks (9)
+    let (st, _, body) = send_json(&app, "GET", "/api/v1/templates", "viewer", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["builtin"].as_array().unwrap().len(), 28);
+
+    let (st, _, body) = send_json(&app, "GET", "/api/v1/frameworks", "viewer", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["frameworks"].as_array().unwrap().len(), 9);
+
+    // 4. Custom Stage Validator
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/custom-stages/validate",
+        "owner",
+        Some(json!({ "slug": "security-signoff", "position_after": "architecture", "context_budget": 4000 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["valid"], true);
+
+    // 5. Project -> Work Orders -> Batch Plan -> Snapshot -> Fork -> Roadmap Import -> Service -> Shipping
+    let slug = format!("it-{}", uuid::Uuid::now_v7().simple());
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/projects",
+        "owner",
+        Some(json!({ "slug": slug, "name": "Integration Test", "description": "HTTP E2E", "journey_type": "new_build" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{body}");
+    let pid = serde_json::from_str::<Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+
+    let (st, _, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/work-orders"),
+        "owner",
+        Some(json!({ "code": "WO-001", "title": "Base Schema", "priority": "P0" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/work-orders/batch-plan"),
+        "owner",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["actionable_count"], 1);
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/snapshots"),
+        "owner",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{body}");
+    let snap_id = serde_json::from_str::<Value>(&body).unwrap()["snapshot"]["id"].as_str().unwrap().to_string();
+    let (st, _, _) = send_json(&app, "POST", &format!("/api/v1/snapshots/{snap_id}/fork"), "owner", None).await;
+    assert_eq!(st, StatusCode::CREATED);
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/roadmaps",
+        "owner",
+        Some(json!({ "name": "IT Roadmap", "year": 2027 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let rm_id = serde_json::from_str::<Value>(&body).unwrap()["roadmap"]["id"].as_str().unwrap().to_string();
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/roadmaps/{rm_id}/import"),
+        "owner",
+        Some(json!({ "raw_text": "Q1,Zero Trust Auth,EP-1\n- Q2 | Telemetry Export" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["imported_count"], 2);
+
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/services",
+        "owner",
+        Some(json!({ "slug": format!("svc-{slug}"), "name": "Core API", "cloud_provider": "gcp" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let svc_id = serde_json::from_str::<Value>(&body).unwrap()["service"]["id"].as_str().unwrap().to_string();
+    let (st, _, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/services/{svc_id}/shipping"),
+        "owner",
+        Some(json!({ "name": "Prod Pipeline" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+
+    // 6. SpecterVeil inspect
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/veil/inspect",
+        "owner",
+        Some(json!({ "text": "contact bob@example.com", "mode": "reversible" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["result"]["action"], "tokenize");
+}

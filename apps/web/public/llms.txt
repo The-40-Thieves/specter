@@ -1,0 +1,20 @@
+# Specter
+
+> Enterprise spec-first AI software factory with PostgreSQL 17 FORCE ROW LEVEL SECURITY, SpecterVeil PII/secret protection, embedded Regorus OPA Rego v1 policy gates, Ed25519 DSSE provenance, 8-dimension SpecterScore + NIST CSF 2.0 + NIST IR 8547 PQC analysis, Code Knowledge Graph, Cloud Blueprints, and multi-agent MCP.
+
+## Core Capabilities
+- Pipeline Stages: Assessment -> Intent -> PRD-Spec (or BRD/PRD) -> Architecture (multi-option trade-offs) -> UI Design -> Work Orders (WO-XXX) -> QA Tests -> Semver App Context Snapshots
+- Governance: SpecterVeil reversible PII tokenization / irreversible secret masking, Review Board (4-persona debate + Design-Time Security Agent), append-only hash-chained audit ledger
+- Modernization: 8-dimension SpecterScore, 6 NIST CSF 2.0 functions, NIST IR 8547 PQC crypto scanner, 28 built-in modernization templates, Code Knowledge Graph (6 Architecture Rules)
+- Multi-Agent MCP: 23 tools + 2 SEP-1865 ui:// MCP Apps across Claude Code, Claude Desktop, OpenAI Codex/ChatGPT Desktop, Grok Build, Hermes Agent, Gemini CLI, Cursor, VS Code, OpenCode, Windsurf, and Antigravity
+
+## Key Routes
+- `/` — Home & Projects
+- `/services` — Services Hub, Cloud Blueprints & Shipping Pipelines
+- `/knowledge-graph` — Code Knowledge Graph & Architecture Rules
+- `/workbench` — Local Security Scanner Bridge & Multi-Harness Coding Agents
+- `/roadmap` — Quarterly Product Roadmap & Bulk CSV/MD Import
+- `/insights` — Delivery Economics & Local Toolchain Inventory
+- `/integrations` — 38 Connectors, IDE Setup, MCP Catalog & A2A Agents
+- `/governance` — OPA Rego Policies, Ledger Verification & WebAuthn Passkeys
+- `/admin` — 28 Templates, 9 Industry Frameworks, KB, Custom Stages & SpecterVeil

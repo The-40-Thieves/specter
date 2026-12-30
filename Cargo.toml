@@ -1,0 +1,82 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/specter-jcs",
+    "crates/specter-core",
+    "crates/specter-db",
+    "crates/specter-policy",
+    "crates/specter-analyzer",
+    "crates/specter-llm",
+    "crates/specter-connectors",
+    "crates/specter-mcp",
+    "crates/specter-server",
+    "crates/specter-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+todo = "warn"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+ed25519-dalek = "3.0"
+getrandom = "0.4"
+hex = "0.4"
+hmac = "0.13"
+ignore = "0.4"
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+rayon = "1.10"
+regex = "1"
+regorus = { version = "0.15", default-features = false, features = ["arc", "regex", "glob", "opa-runtime"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rmcp = { version = "3.17", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+sqlparser = "0.55"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "timeout"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tree-sitter = "0.25"
+tree-sitter-go = "0.23"
+tree-sitter-javascript = "0.23"
+tree-sitter-python = "0.23"
+tree-sitter-rust = "0.23"
+tree-sitter-typescript = "0.23"
+url = "2"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+walkdir = "2"
+
+# Internal crates
+specter-jcs = { path = "crates/specter-jcs" }
+specter-core = { path = "crates/specter-core" }
+specter-db = { path = "crates/specter-db" }
+specter-policy = { path = "crates/specter-policy" }
+specter-analyzer = { path = "crates/specter-analyzer" }
+specter-llm = { path = "crates/specter-llm" }
+specter-connectors = { path = "crates/specter-connectors" }
+specter-mcp = { path = "crates/specter-mcp" }
+specter-server = { path = "crates/specter-server" }

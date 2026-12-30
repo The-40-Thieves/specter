@@ -1,0 +1,434 @@
+//! Helper implementations for `SpecterMcpServer` tool handlers.
+
+use crate::params::{
+    ApproveGateParams, GenerateStageParams, OpenGatePaneParams, OpenScorePaneParams,
+    RecordCommitProvenanceParams, ScanRepoParams, SyncGitHubParams, SyncLinearParams,
+    gate_inline_meta, score_inline_meta,
+};
+use crate::SpecterMcpServer;
+use rmcp::{
+    ErrorData as McpError,
+    model::{CallToolResult, ContentBlock},
+};
+use serde_json::json;
+use specter_analyzer::scan_repository;
+use specter_connectors::{GitHubClient, LinearClient};
+use specter_core::{
+    DeliveryAttestationInput, GateAttestationInput, Stage, check_role_permission,
+    check_stage_prerequisites,
+    provenance::{sign_delivery_attestation, sign_gate_attestation},
+};
+use specter_policy::{builtin_policy_packs, evaluate_policies};
+use std::collections::HashSet;
+use std::path::Path;
+use uuid::Uuid;
+
+impl SpecterMcpServer {
+    pub(crate) async fn handle_open_gate_pane(
+        &self,
+        p: OpenGatePaneParams,
+    ) -> Result<CallToolResult, McpError> {
+        let mut sc = json!({
+            "stage": "pipeline",
+            "title": "Specter Pipeline Gate",
+            "policy": { "passed": true, "violations": [], "warnings": [] }
+        });
+        if let (Some(db), Some(aid_str)) = (&self.state.db, &p.artifact_id)
+            && let Ok(aid) = Uuid::parse_str(aid_str)
+            && let Ok(art) = db.get_artifact(&self.state.default_ctx, aid).await
+        {
+            let verdict = evaluate_policies(&builtin_policy_packs(), &art.content_json).ok();
+            sc = json!({
+                "stage": art.stage,
+                "title": art.title,
+                "artifact_id": art.id,
+                "content_sha256": art.content_sha256,
+                "status": art.status,
+                "policy": verdict,
+                "options": art.content_json.get("options").cloned().unwrap_or(json!([])),
+            });
+        }
+        let mut res =
+            CallToolResult::success(vec![ContentBlock::text("Opened Specter Pipeline Gate.")]);
+        res.structured_content = Some(sc);
+        res.meta = Some(gate_inline_meta());
+        Ok(res)
+    }
+
+    pub(crate) async fn handle_open_score_pane(
+        &self,
+        p: OpenScorePaneParams,
+    ) -> Result<CallToolResult, McpError> {
+        let target = p.path.unwrap_or_else(|| ".".to_string());
+        let (text, sc) = match scan_repository(Path::new(&target)) {
+            Ok(report) => (
+                format!(
+                    "SpecterScore™ {:.1}/100 (NIST {})",
+                    report.overall_score, report.nist_grade
+                ),
+                serde_json::to_value(&report).unwrap_or(json!({})),
+            ),
+            Err(e) => (
+                format!("SpecterScore™ ready (scan error for '{target}': {e})"),
+                json!({ "repo_path": target, "overall_score": 0, "nist_grade": "-", "dimensions": {}, "findings": [] }),
+            ),
+        };
+        let mut res = CallToolResult::success(vec![ContentBlock::text(text)]);
+        res.structured_content = Some(sc);
+        res.meta = Some(score_inline_meta());
+        Ok(res)
+    }
+
+    pub(crate) async fn handle_scan_repo(
+        &self,
+        p: ScanRepoParams,
+    ) -> Result<CallToolResult, McpError> {
+        let report = scan_repository(Path::new(&p.path))
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        if let (Some(db), Some(pid_str)) = (&self.state.db, &p.project_id)
+            && let Ok(project_id) = Uuid::parse_str(pid_str)
+        {
+            let _ = db
+                .record_repo_scan(
+                    &self.state.default_ctx,
+                    project_id,
+                    &report.repo_path,
+                    None,
+                    report.overall_score,
+                    &report.nist_grade,
+                    &serde_json::to_value(&report.dimensions).unwrap_or(json!({})),
+                    &serde_json::to_value(&report.findings).unwrap_or(json!([])),
+                    &serde_json::to_value(&report.metrics).unwrap_or(json!({})),
+                )
+                .await;
+        }
+        let text = format!(
+            "SpecterScore™ for {}: {:.1}/100 (NIST Grade {}) — {} files scanned, {} findings",
+            report.repo_path,
+            report.overall_score,
+            report.nist_grade,
+            report.metrics.files_scanned,
+            report.findings.len()
+        );
+        let mut res = CallToolResult::success(vec![ContentBlock::text(text)]);
+        res.structured_content = Some(serde_json::to_value(&report).unwrap_or(json!({})));
+        res.meta = Some(score_inline_meta());
+        Ok(res)
+    }
+
+    pub(crate) async fn handle_generate_stage(&self, p: GenerateStageParams) -> String {
+        let db = match self.require_db() {
+            Ok(d) => d,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
+            return json!({ "ok": false, "error": "invalid project_id" }).to_string();
+        };
+        let Some(stage) = Stage::parse(&p.stage) else {
+            return json!({ "ok": false, "error": format!("unknown stage '{}'", p.stage) })
+                .to_string();
+        };
+        let project = match db.get_project(&self.state.default_ctx, project_id).await {
+            Ok(pr) => pr,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+        };
+        let generated = match self
+            .state
+            .llm
+            .generate_stage(&project.name, stage, &p.prompt, "")
+            .await
+        {
+            Ok(g) => g,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+        };
+        let upstream = p
+            .upstream_artifact_id
+            .as_deref()
+            .and_then(|s| Uuid::parse_str(s).ok());
+        match db
+            .create_artifact(
+                &self.state.default_ctx,
+                project_id,
+                stage.as_str(),
+                &generated.title,
+                &generated.content_json,
+                &generated.content_md,
+                None,
+                upstream,
+            )
+            .await
+        {
+            Ok(art) => {
+                let _ = db
+                    .record_llm_invocation(
+                        &self.state.default_ctx,
+                        Some(project_id),
+                        Some(art.id),
+                        &generated.provider,
+                        &generated.model,
+                        &generated.prompt_sha256,
+                        &generated.output_sha256,
+                        generated.input_tokens,
+                        generated.output_tokens,
+                        generated.latency_ms,
+                    )
+                    .await;
+                serde_json::to_string_pretty(&art).unwrap_or_default()
+            }
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    pub(crate) async fn handle_approve_gate(
+        &self,
+        p: ApproveGateParams,
+    ) -> Result<CallToolResult, McpError> {
+        let db = self
+            .require_db()
+            .map_err(|e| McpError::internal_error(e, None))?;
+        let artifact_id = Uuid::parse_str(&p.artifact_id)
+            .map_err(|e| McpError::invalid_params(e.to_string(), None))?;
+        let mut artifact = db
+            .get_artifact(&self.state.default_ctx, artifact_id)
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let stage = Stage::parse(&artifact.stage)
+            .ok_or_else(|| McpError::internal_error("invalid artifact stage", None))?;
+        check_role_permission(self.state.default_ctx.actor_role, stage)
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        if let Some(opt) = &p.selected_option_id {
+            artifact = db
+                .select_artifact_option(&self.state.default_ctx, artifact_id, opt)
+                .await
+                .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        }
+        let decision = p.decision.as_deref().unwrap_or("approved");
+        let verdict = evaluate_policies(&builtin_policy_packs(), &artifact.content_json)
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let eval_row = db
+            .record_policy_evaluation(
+                &self.state.default_ctx,
+                artifact.project_id,
+                Some(artifact.id),
+                &verdict.pack_bundle_sha256,
+                &verdict.input_sha256,
+                verdict.passed,
+                &json!(verdict.violations),
+                &json!(verdict.warnings),
+            )
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        if decision == "approved" {
+            let existing = db
+                .list_artifacts(&self.state.default_ctx, artifact.project_id)
+                .await
+                .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+            let approved_stages: HashSet<Stage> = existing
+                .iter()
+                .filter(|a| a.status == "approved")
+                .filter_map(|a| Stage::parse(&a.stage))
+                .collect();
+            check_stage_prerequisites(
+                stage,
+                &approved_stages,
+                artifact.selected_option_id.as_deref(),
+                Some(verdict.passed),
+            )
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        }
+        let (envelope, sig_hex) = sign_gate_attestation(
+            &self.state.signer,
+            &GateAttestationInput {
+                org_id: self.state.default_ctx.org_id,
+                project_id: artifact.project_id,
+                artifact_id: artifact.id,
+                stage: artifact.stage.clone(),
+                decision: decision.to_string(),
+                content_sha256: artifact.content_sha256.clone(),
+                actor_id: self.state.default_ctx.actor_id.clone(),
+                actor_role: self.state.default_ctx.actor_role.as_str().to_string(),
+                policy_bundle_sha256: Some(verdict.pack_bundle_sha256.clone()),
+                upstream_digests: vec![],
+                llm_invocation_digests: vec![],
+                rationale: p.rationale.clone().unwrap_or_default(),
+                hitl_method: Some("mcp_gate".into()),
+                decided_at: chrono::Utc::now(),
+            },
+        )
+        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let approval = db
+            .record_gate_approval(
+                &self.state.default_ctx,
+                artifact.project_id,
+                artifact.id,
+                &artifact.stage,
+                decision,
+                Some(eval_row.id),
+                &artifact.content_sha256,
+                &serde_json::to_value(&envelope).unwrap_or(json!({})),
+                self.state.signer.key_id(),
+                &sig_hex,
+                p.rationale.as_deref().unwrap_or(""),
+            )
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let mut res = CallToolResult::success(vec![ContentBlock::text(format!(
+            "Gate {} for '{}' ({}) — key={} sig={}…",
+            approval.decision.to_uppercase(),
+            artifact.title,
+            artifact.stage,
+            approval.ed25519_key_id,
+            approval.signature_hex.chars().take(16).collect::<String>()
+        ))]);
+        res.structured_content = Some(json!({
+            "stage": artifact.stage,
+            "title": artifact.title,
+            "artifact_id": artifact.id,
+            "content_sha256": artifact.content_sha256,
+            "decision": approval.decision,
+            "policy": verdict,
+            "signature_hex": approval.signature_hex,
+            "ed25519_key_id": approval.ed25519_key_id,
+            "options": artifact.content_json.get("options").cloned().unwrap_or(json!([])),
+        }));
+        res.meta = Some(gate_inline_meta());
+        Ok(res)
+    }
+
+    pub(crate) async fn handle_record_commit_provenance(
+        &self,
+        p: RecordCommitProvenanceParams,
+    ) -> String {
+        let db = match self.require_db() {
+            Ok(d) => d,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
+            return json!({ "ok": false, "error": "invalid project_id" }).to_string();
+        };
+        let artifact_id = p.artifact_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let (env, _) = match sign_delivery_attestation(
+            &self.state.signer,
+            &DeliveryAttestationInput {
+                org_id: self.state.default_ctx.org_id,
+                project_id,
+                artifact_id,
+                story_id: p.story_id.clone(),
+                agent_name: p.agent_name.clone(),
+                external_session_id: p.external_session_id.clone(),
+                repo_ref: p.repo_ref.clone(),
+                commit_sha: p.commit_sha.clone(),
+                pr_url: p.pr_url.clone(),
+                files_touched: p.files_touched.clone(),
+                recorded_by: self.state.default_ctx.actor_id.clone(),
+                recorded_at: chrono::Utc::now(),
+            },
+        ) {
+            Ok(pair) => pair,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+        };
+        match db
+            .record_commit_provenance(
+                &self.state.default_ctx,
+                project_id,
+                artifact_id,
+                &p.story_id,
+                &p.agent_name,
+                &p.external_session_id,
+                &p.repo_ref,
+                &p.commit_sha,
+                p.pr_url.as_deref(),
+                &json!(p.files_touched),
+                &serde_json::to_value(&env).unwrap_or(json!({})),
+            )
+            .await
+        {
+            Ok(rec) => serde_json::to_string_pretty(&rec).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    pub(crate) async fn handle_sync_github(&self, p: SyncGitHubParams) -> String {
+        let db = match self.require_db() {
+            Ok(d) => d,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
+            return json!({ "ok": false, "error": "invalid project_id" }).to_string();
+        };
+        let (ext_id, ext_url, status) = match GitHubClient::from_env() {
+            Some(client) => match client.get_repo(&p.owner, &p.repo).await {
+                Ok(info) => (info.full_name, info.html_url, "synced"),
+                Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+            },
+            None => (
+                format!("{}/{}", p.owner, p.repo),
+                format!("https://github.com/{}/{}", p.owner, p.repo),
+                "dry_run",
+            ),
+        };
+        match db
+            .record_external_link(
+                &self.state.default_ctx,
+                project_id,
+                None,
+                "github",
+                &ext_id,
+                &ext_url,
+                status,
+            )
+            .await
+        {
+            Ok(link) => serde_json::to_string_pretty(&link).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    pub(crate) async fn handle_sync_linear(&self, p: SyncLinearParams) -> String {
+        let db = match self.require_db() {
+            Ok(d) => d,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
+            return json!({ "ok": false, "error": "invalid project_id" }).to_string();
+        };
+        let artifact_id = p.artifact_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let (ext_id, ext_url, status) = match LinearClient::from_env() {
+            Some(client) => match client
+                .create_issue(&p.team_id, &p.title, p.description.as_deref().unwrap_or(""))
+                .await
+            {
+                Ok(issue) => (issue.identifier, issue.url, "synced"),
+                Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+            },
+            None => (
+                format!(
+                    "DRYRUN-{}",
+                    Uuid::now_v7()
+                        .simple()
+                        .to_string()
+                        .chars()
+                        .take(6)
+                        .collect::<String>()
+                ),
+                "https://linear.app".to_string(),
+                "dry_run",
+            ),
+        };
+        match db
+            .record_external_link(
+                &self.state.default_ctx,
+                project_id,
+                artifact_id,
+                "linear",
+                &ext_id,
+                &ext_url,
+                status,
+            )
+            .await
+        {
+            Ok(link) => serde_json::to_string_pretty(&link).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+}

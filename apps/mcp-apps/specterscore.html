@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SpecterScore Explorer</title>
+    <style>
+      :root {
+        --bg: var(--color-background-primary, #0d1117);
+        --bg2: var(--color-background-secondary, #161b22);
+        --fg: var(--color-text-primary, #e6edf3);
+        --muted: var(--color-text-secondary, #8b949e);
+        --border: var(--color-border-primary, #30363d);
+        --ok: var(--color-text-success, #3fb950);
+        --warn: var(--color-text-warning, #d29922);
+        --err: var(--color-text-danger, #f85149);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; padding: 16px;
+        background: var(--bg); color: var(--fg);
+        font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+      }
+      .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+      .score { font-size: 32px; font-weight: 700; }
+      .grade { font-size: 20px; font-weight: 700; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--border); }
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+      .bar-wrap { margin: 8px 0; }
+      .bar-bg { background: var(--bg); border-radius: 999px; height: 8px; overflow: hidden; border: 1px solid var(--border); }
+      .bar-fill { height: 100%; background: var(--ok); }
+      .muted { color: var(--muted); font-size: 12px; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    </style>
+  </head>
+  <body>
+    <main id="root" aria-live="polite">
+      <div class="card">
+        <strong>SpecterScore™</strong>
+        <p class="muted">Waiting for repository scan result…</p>
+      </div>
+    </main>
+    <script type="module" src="/src/specterscore.ts"></script>
+  </body>
+</html>

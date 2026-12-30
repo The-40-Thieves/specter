@@ -1,0 +1,375 @@
+//! Official `rmcp 3.17` MCP server for Specter.
+//!
+//! Exposes Specter's governed software factory over **stdio** (`specter mcp`) and
+//! **Streamable HTTP** (mounted at `/mcp` inside `specter-server`), including
+//! `ui://` MCP Apps resources, Antigravity side-pane/sidebar entrypoints,
+//! `specter://` project resources, and workflow prompts.
+
+mod handler;
+pub mod params;
+pub mod params_enterprise;
+mod tools_enterprise;
+mod tools_impl;
+
+use params_enterprise::{
+    CodeGraphParams, VeilScanParams, DiscoverToolsParams, RoadmapToolParams,
+    RunCodingAgentParams, ReviewBoardParams, RunSecurityToolsParams, ServiceHubParams,
+    TemplatesFrameworksParams, WorkOrderToolParams,
+};
+
+use params::{
+    ApproveGateParams, CreateProjectParams, GenerateStageParams, OpenGatePaneParams,
+    OpenScorePaneParams, PlanDbMigrationParams, PolicyEvaluateParams, ProjectIdParams,
+    RecordCommitProvenanceParams, ScanRepoParams, SyncGitHubParams, SyncLinearParams,
+    VerifyEnvelopeParams, gate_inline_meta, gate_pane_meta, score_inline_meta, score_pane_meta,
+};
+use rmcp::{
+    ErrorData as McpError, ServiceExt,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::CallToolResult,
+    tool, tool_router,
+    transport::{
+        stdio,
+        streamable_http_server::{
+            StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+        },
+    },
+};
+use serde_json::json;
+use specter_analyzer::{SqlDialectKind, plan_sql_migration};
+use specter_core::{
+    Ed25519Signer, Role, TenantContext, compile_app_context, domain::PERSONAL_ORG_ID,
+    provenance::{DsseEnvelope, verify_dsse_envelope},
+};
+use specter_db::SpecterDb;
+use specter_llm::{LlmConfig, LlmRouter};
+use specter_policy::{builtin_policy_packs, evaluate_policies};
+use std::path::PathBuf;
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub const UI_PIPELINE_GATE_URI: &str = "ui://specter/pipeline-gate.html";
+pub const UI_SPECTERSCORE_URI: &str = "ui://specter/specterscore.html";
+pub const MCP_APP_MIME: &str = "text/html;profile=mcp-app";
+
+/// Load an MCP App single-file HTML bundle from `apps/mcp-apps/dist/` (or `SPECTER_MCP_APPS_DIR`).
+#[must_use]
+pub fn load_mcp_app_html(filename: &str) -> String {
+    let mut candidates = Vec::new();
+    if let Ok(dir) = std::env::var("SPECTER_MCP_APPS_DIR") {
+        candidates.push(PathBuf::from(dir).join(filename));
+    }
+    candidates.push(PathBuf::from("apps/mcp-apps/dist").join(filename));
+    for p in candidates {
+        if let Ok(html) = std::fs::read_to_string(&p)
+            && !html.is_empty()
+        {
+            return html;
+        }
+    }
+    format!(
+        "<!doctype html><html><body style='background:#0d1117;color:#e6edf3;font-family:system-ui;padding:16px'><h3>Specter MCP App ({filename})</h3><p>Run <code>npm run build:mcp-apps</code> to load the full interactive bundle.</p></body></html>"
+    )
+}
+
+#[derive(Clone)]
+pub struct SpecterMcpState {
+    pub db: Option<SpecterDb>,
+    pub signer: Arc<Ed25519Signer>,
+    pub llm: LlmRouter,
+    pub default_ctx: TenantContext,
+}
+
+impl std::fmt::Debug for SpecterMcpState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpecterMcpState")
+            .field("has_db", &self.db.is_some())
+            .field("key_id", &self.signer.key_id())
+            .field("llm_provider", &self.llm.config().provider)
+            .finish()
+    }
+}
+
+impl SpecterMcpState {
+    #[must_use]
+    pub fn standalone() -> Self {
+        let signer = Ed25519Signer::generate("specter-mcp-ephemeral")
+            .unwrap_or_else(|_| Ed25519Signer::from_seed_bytes("specter-mcp-dev", [1u8; 32]));
+        let llm = LlmRouter::new(LlmConfig::from_env())
+            .unwrap_or_else(|_| LlmRouter::new(LlmConfig::mock()).expect("mock router"));
+        Self {
+            db: None,
+            signer: Arc::new(signer),
+            llm,
+            default_ctx: TenantContext {
+                org_id: PERSONAL_ORG_ID,
+                actor_id: "local-mcp".to_string(),
+                actor_role: Role::Owner,
+            },
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct SpecterMcpServer {
+    pub(crate) state: Arc<SpecterMcpState>,
+    #[allow(dead_code)]
+    pub(crate) tool_router: ToolRouter<Self>,
+}
+
+impl std::fmt::Debug for SpecterMcpServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpecterMcpServer")
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
+impl SpecterMcpServer {
+    #[must_use]
+    pub fn new(state: SpecterMcpState) -> Self {
+        Self {
+            state: Arc::new(state),
+            tool_router: Self::tool_router(),
+        }
+    }
+
+    pub(crate) fn require_db(&self) -> Result<&SpecterDb, String> {
+        self.state.db.as_ref().ok_or_else(|| {
+            "database not connected; start with DATABASE_URL to use stateful tools".into()
+        })
+    }
+}
+
+#[tool_router]
+impl SpecterMcpServer {
+    #[tool(
+        title = "Specter Gate",
+        description = "Open the interactive Specter Pipeline Gate MCP App.",
+        meta = gate_pane_meta()
+    )]
+    async fn specter_open_gate_pane(
+        &self,
+        Parameters(p): Parameters<OpenGatePaneParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.handle_open_gate_pane(p).await
+    }
+
+    #[tool(
+        title = "SpecterScore",
+        description = "Open the interactive SpecterScore Explorer MCP App.",
+        meta = score_pane_meta()
+    )]
+    async fn specter_open_score_pane(
+        &self,
+        Parameters(p): Parameters<OpenScorePaneParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.handle_open_score_pane(p).await
+    }
+
+    #[tool(
+        description = "Run deterministic multi-language tree-sitter SpecterScore (0-100) health & security analysis on a repository.",
+        meta = score_inline_meta()
+    )]
+    async fn specter_scan_repo(
+        &self,
+        Parameters(p): Parameters<ScanRepoParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.handle_scan_repo(p).await
+    }
+
+    #[tool(description = "Evaluate a JSON spec or scan payload against embedded Regorus (OPA Rego v1) policy packs.")]
+    async fn specter_policy_evaluate(
+        &self,
+        Parameters(p): Parameters<PolicyEvaluateParams>,
+    ) -> String {
+        match evaluate_policies(&builtin_policy_packs(), &p.input_json) {
+            Ok(verdict) => serde_json::to_string_pretty(&verdict).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    #[tool(description = "Parse multi-dialect SQL DDL and generate a PostgreSQL 17 migration plan with risks and rollback DDL.")]
+    async fn specter_plan_db_migration(
+        &self,
+        Parameters(p): Parameters<PlanDbMigrationParams>,
+    ) -> String {
+        let dialect = SqlDialectKind::parse(p.source_dialect.as_deref().unwrap_or("postgres"));
+        match plan_sql_migration(&p.sql, dialect) {
+            Ok(plan) => serde_json::to_string_pretty(&plan).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    #[tool(description = "Verify an Ed25519-signed in-toto v1 DSSE provenance envelope offline.")]
+    async fn specter_verify_provenance(
+        &self,
+        Parameters(p): Parameters<VerifyEnvelopeParams>,
+    ) -> String {
+        let env: DsseEnvelope = match serde_json::from_value(p.envelope_json) {
+            Ok(e) => e,
+            Err(err) => {
+                return json!({ "valid": false, "error": format!("invalid envelope: {err}") })
+                    .to_string();
+            }
+        };
+        match verify_dsse_envelope(&env, p.expected_pubkey_hex.as_deref()) {
+            Ok(stmt) => json!({ "valid": true, "statement": stmt }).to_string(),
+            Err(err) => json!({ "valid": false, "error": err.to_string() }).to_string(),
+        }
+    }
+
+    #[tool(description = "Create a new multi-tenant project inside Specter.")]
+    async fn specter_create_project(&self, Parameters(p): Parameters<CreateProjectParams>) -> String {
+        let db = match self.require_db() {
+            Ok(d) => d,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        match db
+            .create_project(
+                &self.state.default_ctx,
+                &p.slug,
+                &p.name,
+                p.description.as_deref().unwrap_or(""),
+                p.journey_type.as_deref().unwrap_or("new_build"),
+                p.repo_url.as_deref(),
+            )
+            .await
+        {
+            Ok(proj) => serde_json::to_string_pretty(&proj).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    #[tool(description = "Generate a structured pipeline stage artifact with secret redaction and SHA-256 provenance logging.")]
+    async fn specter_generate_stage(&self, Parameters(p): Parameters<GenerateStageParams>) -> String {
+        self.handle_generate_stage(p).await
+    }
+
+    #[tool(
+        description = "Evaluate policy gates and cryptographically sign (Ed25519 + DSSE/in-toto v1) an artifact stage gate.",
+        meta = gate_inline_meta()
+    )]
+    async fn specter_approve_gate(
+        &self,
+        Parameters(p): Parameters<ApproveGateParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.handle_approve_gate(p).await
+    }
+
+    #[tool(description = "Compile and return the canonical SHA-256 App Context snapshot for a project.")]
+    async fn specter_get_app_context(&self, Parameters(p): Parameters<ProjectIdParams>) -> String {
+        let db = match self.require_db() {
+            Ok(d) => d,
+            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
+        };
+        let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
+            return json!({ "ok": false, "error": "invalid project_id" }).to_string();
+        };
+        let project = match db.get_project(&self.state.default_ctx, project_id).await {
+            Ok(pr) => pr,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+        };
+        let artifacts = match db.list_artifacts(&self.state.default_ctx, project_id).await {
+            Ok(a) => a,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+        };
+        match compile_app_context(&project, &artifacts) {
+            Ok(snap) => serde_json::to_string_pretty(&snap).unwrap_or_default(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
+    }
+
+    #[tool(description = "Link an approved story and coding-agent session to a Git commit/PR with an Ed25519 DSSE delivery attestation.")]
+    async fn specter_record_commit_provenance(
+        &self,
+        Parameters(p): Parameters<RecordCommitProvenanceParams>,
+    ) -> String {
+        self.handle_record_commit_provenance(p).await
+    }
+
+    #[tool(description = "Sync GitHub repository metadata into Specter external_links (dry-run when GITHUB_TOKEN is unset).")]
+    async fn specter_sync_github(&self, Parameters(p): Parameters<SyncGitHubParams>) -> String {
+        self.handle_sync_github(p).await
+    }
+
+    #[tool(description = "Push a Specter user story to Linear as an issue (dry-run when LINEAR_API_KEY is unset).")]
+    async fn specter_sync_linear(&self, Parameters(p): Parameters<SyncLinearParams>) -> String {
+        self.handle_sync_linear(p).await
+    }
+
+    #[tool(description = "Build Code Knowledge Graph with PageRank, blast radius, 6 Architecture Rules, clones, and git co-changes.")]
+    async fn specter_code_graph(&self, Parameters(p): Parameters<CodeGraphParams>) -> String {
+        self.handle_code_graph(p).await
+    }
+
+    #[tool(description = "Read-only scan of installed local engineering CLIs and AI agent MCP configs on this machine.")]
+    async fn specter_discover_local_tools(&self, Parameters(_p): Parameters<DiscoverToolsParams>) -> String {
+        self.handle_discover_tools().await
+    }
+
+    #[tool(description = "Run installed local security scanners (trivy, gitleaks, osv-scanner, bandit, cargo-audit) and normalize findings.")]
+    async fn specter_run_security_tools(&self, Parameters(p): Parameters<RunSecurityToolsParams>) -> String {
+        self.handle_run_security_tools(p).await
+    }
+
+    #[tool(description = "Run the 4-persona Review Board plus Design-Time Security Agent on a pipeline artifact JSON.")]
+    async fn specter_review_board(&self, Parameters(p): Parameters<ReviewBoardParams>) -> String {
+        self.handle_review_board(p).await
+    }
+
+    #[tool(description = "Run always-on SpecterVeil PII tokenization / secret masking inspection.")]
+    async fn specter_veil_scan(&self, Parameters(p): Parameters<VeilScanParams>) -> String {
+        self.handle_veil_scan(p).await
+    }
+
+    #[tool(description = "Manage Work Orders (list, create, or prepare_commit with [WO-XXX] tag).")]
+    async fn specter_work_order(&self, Parameters(p): Parameters<WorkOrderToolParams>) -> String {
+        self.handle_work_order(p).await
+    }
+
+    #[tool(description = "Preview or execute a governed Work Order via claude, codex, grok, hermes, or mock coding agent.")]
+    async fn specter_run_coding_agent(&self, Parameters(p): Parameters<RunCodingAgentParams>) -> String {
+        self.handle_run_coding_agent(p).await
+    }
+
+    #[tool(description = "List or register services in the Specter Services Hub / Cloud Blueprint catalog.")]
+    async fn specter_service_hub(&self, Parameters(p): Parameters<ServiceHubParams>) -> String {
+        self.handle_service_hub(p).await
+    }
+
+    #[tool(description = "List the 28 built-in modernization templates and 9 industry compliance frameworks.")]
+    async fn specter_templates_and_frameworks(
+        &self,
+        Parameters(p): Parameters<TemplatesFrameworksParams>,
+    ) -> String {
+        self.handle_templates_frameworks(p).await
+    }
+
+    #[tool(description = "List or create Product Roadmaps in Specter.")]
+    async fn specter_roadmap(&self, Parameters(p): Parameters<RoadmapToolParams>) -> String {
+        self.handle_roadmap(p).await
+    }
+}
+
+/// Build an Axum/Tower-compatible Streamable HTTP MCP service mounted at `/mcp`.
+#[must_use]
+pub fn build_streamable_http_service(
+    state: SpecterMcpState,
+) -> StreamableHttpService<SpecterMcpServer, LocalSessionManager> {
+    StreamableHttpService::new(
+        move || Ok(SpecterMcpServer::new(state.clone())),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default(),
+    )
+}
+
+/// Run the Specter MCP server over stdio.
+pub async fn serve_stdio(
+    state: SpecterMcpState,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let server = SpecterMcpServer::new(state);
+    let running = server.serve(stdio()).await?;
+    let _ = running.waiting().await?;
+    Ok(())
+}

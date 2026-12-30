@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Specter Pipeline Gate</title>
+    <style>
+      :root {
+        --bg: var(--color-background-primary, #0d1117);
+        --bg2: var(--color-background-secondary, #161b22);
+        --fg: var(--color-text-primary, #e6edf3);
+        --muted: var(--color-text-secondary, #8b949e);
+        --border: var(--color-border-primary, #30363d);
+        --ok: var(--color-text-success, #3fb950);
+        --err: var(--color-text-danger, #f85149);
+        --accent: #58a6ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; padding: 16px;
+        background: var(--bg); color: var(--fg);
+        font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+        line-height: 1.45;
+      }
+      .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+      .badge.pass { color: var(--ok); border-color: var(--ok); }
+      .badge.fail { color: var(--err); border-color: var(--err); }
+      h1 { font-size: 16px; margin: 0 0 6px; }
+      pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: 12px; }
+      .muted { color: var(--muted); font-size: 13px; }
+      ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+      .btn { background: var(--accent); color: #0d1117; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+      .btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <main id="root" aria-live="polite">
+      <div class="card">
+        <h1>Specter Pipeline Gate</h1>
+        <p class="muted">Waiting for gate artifact &amp; policy verdict from MCP host…</p>
+      </div>
+    </main>
+    <script type="module" src="/src/pipeline-gate.ts"></script>
+  </body>
+</html>

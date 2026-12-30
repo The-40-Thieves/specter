@@ -1,0 +1,66 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: specter-server
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "10"
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 120
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/specter/specter-server:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          env:
+            - name: SPECTER_HOST
+              value: "0.0.0.0"
+            - name: SPECTER_PERSONAL_MODE
+              value: "false"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: specter-neon-app-url
+                  key: latest
+            - name: SPECTER_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: specter-jwt-secret
+                  key: latest
+            - name: SPECTER_ED25519_SEED_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: specter-ed25519-seed
+                  key: latest
+            - name: NEON_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: specter-neon-api-key
+                  key: latest
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: specter-gemini-api-key
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8080
+            periodSeconds: 30

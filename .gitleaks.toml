@@ -1,0 +1,15 @@
+title = "Specter gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude build caches, lockfiles, and vendored output directories"
+paths = [
+  '''(^|/)target/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.next/''',
+  '''(^|/)dist/''',
+  '''Cargo\.lock$''',
+  '''package-lock\.json$''',
+]

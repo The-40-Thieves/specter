@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: specter-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-specter}
+      POSTGRES_USER: ${POSTGRES_USER:-specter_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-specter_dev_admin_pw}
+      SPECTER_APP_PASSWORD: ${SPECTER_APP_PASSWORD:-specter_dev_app_pw}
+    ports:
+      - "${POSTGRES_PORT:-5439}:5432"
+    volumes:
+      - specter_pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-specter_admin} -d ${POSTGRES_DB:-specter}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: specter-pgbouncer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: specter_app
+      DB_PASSWORD: ${SPECTER_APP_PASSWORD:-specter_dev_app_pw}
+      DB_NAME: ${POSTGRES_DB:-specter}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 25
+      AUTH_TYPE: scram-sha-256
+    ports:
+      - "${PGBOUNCER_PORT:-6439}:5432"
+
+volumes:
+  specter_pgdata:

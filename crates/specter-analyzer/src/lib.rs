@@ -1,0 +1,35 @@
+//! Specter Analyzer: deterministic multi-language `tree-sitter` SpecterScore™
+//! codebase assessment, PQC/NIST CSF 2.0, Code Knowledge Graph, local CLI scanner
+//! bridge, and `sqlparser-rs` Database Migration Planner.
+
+pub mod knowledge_graph;
+pub mod pqc_and_nist;
+pub mod repo_scan;
+mod repo_scoring;
+pub mod score_types;
+pub mod sql_pipeline;
+pub mod sql_planner;
+pub mod toolchain;
+
+pub use knowledge_graph::{
+    ArchitectureRuleResult, GraphEdge, GraphNode, KnowledgeGraphReport, SemanticDiffEntry,
+    analyze_knowledge_graph, semantic_diff,
+};
+pub use pqc_and_nist::{compare_score_reports, render_score_report_html, scan_pqc_lines};
+pub use repo_scan::{AnalyzerError, scan_repository};
+pub use score_types::{
+    DimensionScores, Finding, HealthDimensions, NistCsfBreakdown, PqcFinding, QuickWin,
+    RepoMetrics, ScoreComparison, ScoreRoadmap, SpecterScoreReport,
+};
+pub use sql_pipeline::{
+    DbMigrationPipelineSummary, MigrationStageStatus, build_migration_pipeline_summary,
+};
+pub use sql_planner::{
+    ColumnDef, MigrationPlanOutput, MigrationRisk, SchemaGraph, SqlDialectKind, SqlPlannerError,
+    TableDef, plan_sql_migration,
+};
+pub use toolchain::{
+    AgentConfigStatus, DiscoveredTool, LocalToolchainReport, NormalizedSecurityFinding,
+    SecurityScanSuiteResult, ToolExecutionStatus, discover_local_toolchain, find_cli,
+    run_local_security_scanners,
+};

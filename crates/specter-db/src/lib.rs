@@ -1,0 +1,224 @@
+//! Portable PostgreSQL 17 multi-tenant repository layer with transaction-local
+//! `FORCE ROW LEVEL SECURITY` (`set_config(..., true)` — safe with PgBouncer,
+//! Neon Pooler, and Supabase Supavisor in Transaction Mode).
+
+mod analysis;
+mod artifacts;
+mod connectors;
+mod workflow_ops;
+mod governance;
+mod governance_ops;
+pub mod neon;
+mod projects;
+mod provenance;
+mod services_ops;
+
+pub use connectors::ConnectorConfigRow;
+pub use workflow_ops::{NewRoadmapItem, NewWorkOrder};
+pub use governance_ops::{NewAgentRun, NewCustomPolicy, NewCustomStage, NewKbDoc};
+pub use services_ops::NewService;
+pub use sqlx as sqlx_exports;
+
+use serde_json::Value;
+use specter_core::{
+    AuditLedgerEntry, TenantContext,
+    provenance::{
+        ChainEntryRef, ChainVerificationReport, GENESIS_PREV_HASH, compute_entry_hash,
+        verify_ledger_chain,
+    },
+};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgPoolOptions};
+use std::time::Duration;
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error("database error: {0}")]
+    Sqlx(#[from] sqlx::Error),
+    #[error("migration error: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("provenance error: {0}")]
+    Provenance(#[from] specter_core::ProvenanceError),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("http error: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("external api error: {0}")]
+    External(String),
+}
+
+#[derive(Clone)]
+pub struct SpecterDb {
+    pool: PgPool,
+}
+
+impl std::fmt::Debug for SpecterDb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpecterDb").finish()
+    }
+}
+
+impl SpecterDb {
+    pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, DbError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(max_connections)
+            .acquire_timeout(Duration::from_secs(10))
+            .connect(database_url)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    #[must_use]
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Run portable SQL migrations (typically executed with `DATABASE_ADMIN_URL`).
+    pub async fn run_migrations(&self) -> Result<(), DbError> {
+        sqlx::migrate!("../../db/migrations").run(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Begin a transaction and bind tenant identity via transaction-local `set_config`.
+    /// Automatically clears on COMMIT/ROLLBACK so pooled connections never leak tenant state.
+    pub async fn begin_tenant_tx(
+        &self,
+        ctx: &TenantContext,
+    ) -> Result<Transaction<'_, Postgres>, DbError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "SELECT set_config('app.org_id', $1, true), \
+                    set_config('app.actor_id', $2, true), \
+                    set_config('app.actor_role', $3, true)",
+        )
+        .bind(ctx.org_id.to_string())
+        .bind(&ctx.actor_id)
+        .bind(ctx.actor_role.as_str())
+        .execute(&mut *tx)
+        .await?;
+        Ok(tx)
+    }
+
+    pub async fn health_check(&self) -> Result<(), DbError> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Ensure an organization row exists (admin operation for SaaS onboarding / tests).
+    pub async fn ensure_org_admin(
+        &self,
+        id: Uuid,
+        slug: &str,
+        name: &str,
+        plan: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO organizations (id, slug, name, plan) \
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(slug)
+        .bind(name)
+        .bind(plan)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Append a hash-chained immutable event to `audit_ledger` inside an active tenant transaction.
+    pub async fn append_audit_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        ctx: &TenantContext,
+        project_id: Option<Uuid>,
+        event_type: &str,
+        payload_json: &Value,
+    ) -> Result<AuditLedgerEntry, DbError> {
+        let prev_hash: String =
+            sqlx::query_scalar("SELECT entry_hash FROM audit_ledger ORDER BY seq DESC LIMIT 1")
+                .fetch_optional(&mut **tx)
+                .await?
+                .unwrap_or_else(|| GENESIS_PREV_HASH.to_string());
+
+        let entry_hash = compute_entry_hash(&prev_hash, event_type, &ctx.actor_id, payload_json)?;
+        let id = Uuid::now_v7();
+        let row = sqlx::query(
+            "INSERT INTO audit_ledger (id, org_id, project_id, event_type, actor_id, payload_json, prev_hash, entry_hash) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             RETURNING seq, id, org_id, project_id, event_type, actor_id, payload_json, prev_hash, entry_hash, created_at",
+        )
+        .bind(id)
+        .bind(ctx.org_id)
+        .bind(project_id)
+        .bind(event_type)
+        .bind(&ctx.actor_id)
+        .bind(payload_json)
+        .bind(&prev_hash)
+        .bind(&entry_hash)
+        .fetch_one(&mut **tx)
+        .await?;
+
+        Ok(map_audit_row(&row))
+    }
+
+    pub async fn list_audit_ledger(
+        &self,
+        ctx: &TenantContext,
+        limit: i64,
+    ) -> Result<Vec<AuditLedgerEntry>, DbError> {
+        let mut tx = self.begin_tenant_tx(ctx).await?;
+        let capped = limit.clamp(1, 500);
+        let rows = sqlx::query(
+            "SELECT seq, id, org_id, project_id, event_type, actor_id, payload_json, prev_hash, entry_hash, created_at \
+             FROM audit_ledger ORDER BY seq ASC LIMIT $1",
+        )
+        .bind(capped)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(rows.iter().map(map_audit_row).collect())
+    }
+
+    pub async fn verify_audit_ledger(
+        &self,
+        ctx: &TenantContext,
+    ) -> Result<ChainVerificationReport, DbError> {
+        let mut tx = self.begin_tenant_tx(ctx).await?;
+        let rows = sqlx::query(
+            "SELECT seq, event_type, actor_id, payload_json, prev_hash, entry_hash \
+             FROM audit_ledger ORDER BY seq ASC",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let refs: Vec<ChainEntryRef> = rows
+            .iter()
+            .map(|r| ChainEntryRef {
+                seq: r.get("seq"),
+                event_type: r.get("event_type"),
+                actor_id: r.get("actor_id"),
+                payload_json: r.get("payload_json"),
+                prev_hash: r.get("prev_hash"),
+                entry_hash: r.get("entry_hash"),
+            })
+            .collect();
+        Ok(verify_ledger_chain(&refs)?)
+    }
+}
+
+fn map_audit_row(r: &sqlx::postgres::PgRow) -> AuditLedgerEntry {
+    AuditLedgerEntry {
+        seq: r.get("seq"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        project_id: r.get("project_id"),
+        event_type: r.get("event_type"),
+        actor_id: r.get("actor_id"),
+        payload_json: r.get("payload_json"),
+        prev_hash: r.get("prev_hash"),
+        entry_hash: r.get("entry_hash"),
+        created_at: r.get("created_at"),
+    }
+}

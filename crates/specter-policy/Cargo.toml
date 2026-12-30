@@ -1,0 +1,18 @@
+[package]
+name = "specter-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Embedded Regorus (OPA Rego v1) Policy-as-Code gate engine for Specter"
+
+[dependencies]
+regorus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specter-jcs.workspace = true
+thiserror.workspace = true
+walkdir.workspace = true
+
+[lints]
+workspace = true

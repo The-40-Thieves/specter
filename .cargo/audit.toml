@@ -1,0 +1,12 @@
+# cargo-audit policy for Specter
+#
+# Both advisories below exist only as dormant entries in Cargo.lock for unused
+# optional backends (verified via `cargo tree -i rsa@0.9.10` and
+# `cargo tree --target all -i libsqlite3-sys`, both returning "nothing to print"
+# because Specter uses PostgreSQL 17 + Ed25519/rust_crypto exclusively).
+
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0459", # dormant libsqlite3-sys (not compiled in Postgres-only build)
+  "RUSTSEC-2023-0071", # dormant rsa 0.9.x (not compiled; Ed25519 + rust_crypto used)
+]

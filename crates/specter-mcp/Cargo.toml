@@ -1,0 +1,28 @@
+[package]
+name = "specter-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Official rmcp 3.17 MCP server for Specter (stdio + Streamable HTTP + ui:// MCP Apps)"
+
+[dependencies]
+chrono.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specter-analyzer.workspace = true
+specter-connectors.workspace = true
+specter-core.workspace = true
+specter-db.workspace = true
+specter-jcs.workspace = true
+specter-llm.workspace = true
+specter-policy.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

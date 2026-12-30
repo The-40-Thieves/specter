@@ -1,0 +1,46 @@
+//! Specter core domain, stage-gated pipeline state machine, RTM DAG,
+//! Ed25519 + DSSE/in-toto provenance, hash-chained audit ledger, and secret redaction.
+
+pub mod catalog;
+pub mod context;
+pub mod veil;
+pub mod domain;
+pub mod enterprise_domain;
+pub mod pipeline;
+pub mod provenance;
+pub mod redact;
+pub mod rtm;
+pub mod vault;
+
+pub use catalog::{
+    FrameworkCoverage, IndustryFramework, ModernizationTemplate, builtin_industry_frameworks,
+    builtin_modernization_templates, compute_framework_coverage,
+};
+pub use context::{AppContextSnapshot, compile_app_context};
+pub use veil::{
+    AgenticAttackCheck, VeilAction, VeilCounts, VeilMode, VeilResult,
+    DesignSecurityReport, veil_process, veil_rehydrate, evaluate_design_security,
+};
+pub use domain::{
+    Artifact, ArtifactLink, ArtifactStatus, AuditLedgerEntry, CommitProvenanceRecord,
+    DbMigrationPlan, ExternalLink, GateApproval, GateDecision, GenerationMode, HitlChallenge,
+    JourneyType, LlmInvocationRecord, ModelTier, ModernizationGoal, ModernizationPriority,
+    Organization, PolicyEvaluation, Project, RepoScan, Role, Stage, TenantContext,
+    WebAuthnCredential, WorkOrderStatus,
+};
+pub use enterprise_domain::{
+    A2aAgent, AgentRunRecord, AppContextSnapshotRecord, InfraBlueprintSession, CustomPolicy,
+    CustomStage, CustomTemplate, VeilAuditRecord, KbDocument, McpCatalogEntry, Roadmap,
+    RoadmapItem, SectionComment, ServiceRecord, ShippingPipeline, Team, TenantSettings, WorkOrder,
+};
+pub use pipeline::{
+    PipelineError, StageRule, check_role_permission, check_stage_prerequisites, stage_rule,
+};
+pub use provenance::{
+    ChainVerificationReport, DeliveryAttestationInput, DsseEnvelope, DsseSignature, Ed25519Signer,
+    GateAttestationInput, InTotoStatement, ProvenanceError, compute_entry_hash,
+    sign_delivery_attestation, sign_gate_attestation, verify_dsse_envelope, verify_ledger_chain,
+};
+pub use redact::{RedactionResult, has_potential_secret, redact_secrets};
+pub use rtm::{RtmError, compute_stale_downstream, would_create_cycle};
+pub use vault::{TenantVault, VaultError};

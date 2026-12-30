@@ -1,0 +1,38 @@
+[package]
+name = "specter-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Axum 0.8 multi-tenant API server, AuthAdapter (Personal/Supabase/OIDC), RFC 9728 metadata, and Streamable HTTP MCP gateway"
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+jsonwebtoken.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+specter-analyzer.workspace = true
+specter-connectors.workspace = true
+specter-core.workspace = true
+specter-db.workspace = true
+specter-jcs.workspace = true
+specter-llm.workspace = true
+specter-mcp.workspace = true
+specter-policy.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

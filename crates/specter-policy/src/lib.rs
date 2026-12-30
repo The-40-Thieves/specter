@@ -95,7 +95,11 @@ pub fn builtin_policy_packs() -> Vec<PolicyPack> {
 /// Load custom `.rego` policy packs from a directory.
 pub fn load_policy_packs_from_dir(dir: &Path) -> Result<Vec<PolicyPack>, PolicyError> {
     let mut packs = Vec::new();
-    for entry in walkdir::WalkDir::new(dir).max_depth(2).into_iter().flatten() {
+    for entry in walkdir::WalkDir::new(dir)
+        .max_depth(2)
+        .into_iter()
+        .flatten()
+    {
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) == Some("rego") {
             let src = std::fs::read_to_string(path)?;
@@ -118,7 +122,10 @@ pub fn load_policy_packs_from_dir(dir: &Path) -> Result<Vec<PolicyPack>, PolicyE
 }
 
 /// Evaluates `input` against the selected `packs` using embedded Regorus (OPA Rego v1).
-pub fn evaluate_policies(packs: &[PolicyPack], input: &Value) -> Result<PolicyVerdict, PolicyError> {
+pub fn evaluate_policies(
+    packs: &[PolicyPack],
+    input: &Value,
+) -> Result<PolicyVerdict, PolicyError> {
     let mut engine = regorus::Engine::new();
     let mut pack_names = Vec::with_capacity(packs.len());
     let mut pack_hashes = Vec::with_capacity(packs.len());
@@ -206,7 +213,12 @@ mod tests {
         });
         let verdict = evaluate_policies(&packs, &bad).unwrap();
         assert!(!verdict.passed);
-        assert!(verdict.violations.iter().any(|v| v.contains("GOV-ARCH-001")));
+        assert!(
+            verdict
+                .violations
+                .iter()
+                .any(|v| v.contains("GOV-ARCH-001"))
+        );
         assert!(verdict.violations.iter().any(|v| v.contains("OWASP-A01")));
     }
 
@@ -225,6 +237,10 @@ mod tests {
         });
         let verdict = evaluate_policies(&packs, &good).unwrap();
         assert!(verdict.passed, "violations: {:?}", verdict.violations);
-        assert!(verdict.warnings.is_empty(), "warnings: {:?}", verdict.warnings);
+        assert!(
+            verdict.warnings.is_empty(),
+            "warnings: {:?}",
+            verdict.warnings
+        );
     }
 }

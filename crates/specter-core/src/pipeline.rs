@@ -136,12 +136,7 @@ pub fn check_stage_prerequisites(
             let expected = rule
                 .prerequisite_groups
                 .iter()
-                .map(|g| {
-                    g.iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join("+")
-                })
+                .map(|g| g.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("+"))
                 .collect::<Vec<_>>()
                 .join(" OR ");
             return Err(PipelineError::MissingPrerequisites {
@@ -185,7 +180,10 @@ mod tests {
             check_stage_prerequisites(Stage::Architecture, &approved, None, Some(true)),
             Err(PipelineError::MissingOptionSelection { .. })
         ));
-        assert!(check_stage_prerequisites(Stage::Architecture, &approved, Some("opt-1"), Some(true)).is_ok());
+        assert!(
+            check_stage_prerequisites(Stage::Architecture, &approved, Some("opt-1"), Some(true))
+                .is_ok()
+        );
     }
 
     #[test]

@@ -22,7 +22,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Debug, Parser)]
-#[command(name = "specter", version, about = "Enterprise spec-first AI software factory CLI")]
+#[command(
+    name = "specter",
+    version,
+    about = "Enterprise spec-first AI software factory CLI"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -124,7 +128,11 @@ enum Commands {
     },
     /// Probe a running Specter HTTP health endpoint (exits 0 on HTTP 2xx, 1 otherwise).
     Healthcheck {
-        #[arg(long, env = "SPECTER_HEALTH_URL", default_value = "http://127.0.0.1:8080/api/v1/health")]
+        #[arg(
+            long,
+            env = "SPECTER_HEALTH_URL",
+            default_value = "http://127.0.0.1:8080/api/v1/health"
+        )]
         url: String,
     },
 }
@@ -195,7 +203,11 @@ enum IntegrateAction {
     Hooks {
         #[arg(long, default_value = ".")]
         dir: PathBuf,
-        #[arg(long, env = "SPECTER_SERVER_URL", default_value = "http://127.0.0.1:8080")]
+        #[arg(
+            long,
+            env = "SPECTER_SERVER_URL",
+            default_value = "http://127.0.0.1:8080"
+        )]
         server: String,
         #[arg(long, default_value_t = false)]
         force: bool,
@@ -237,7 +249,11 @@ enum TraceAction {
         commit: String,
         #[arg(long)]
         file: Vec<String>,
-        #[arg(long, env = "SPECTER_SERVER_URL", default_value = "http://127.0.0.1:8080")]
+        #[arg(
+            long,
+            env = "SPECTER_SERVER_URL",
+            default_value = "http://127.0.0.1:8080"
+        )]
         server: String,
     },
 }
@@ -285,7 +301,10 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 println!("SpecterScore™ — {}", report.repo_path);
-                println!("Overall Score: {:.1}/100  (NIST Grade: {})", report.overall_score, report.nist_grade);
+                println!(
+                    "Overall Score: {:.1}/100  (NIST Grade: {})",
+                    report.overall_score, report.nist_grade
+                );
                 println!(
                     "Files: {}  Lines: {}  Tests: {}  Functions: {}  Avg Complexity: {:.1}",
                     report.metrics.files_scanned,
@@ -295,24 +314,50 @@ async fn main() -> Result<()> {
                     report.metrics.avg_branch_complexity
                 );
                 println!("\nDimensions:");
-                println!("  Security Posture:   {:.1}", report.dimensions.security_posture);
+                println!(
+                    "  Security Posture:   {:.1}",
+                    report.dimensions.security_posture
+                );
                 println!("  Modularity:         {:.1}", report.dimensions.modularity);
                 println!("  Complexity:         {:.1}", report.dimensions.complexity);
-                println!("  Test Signals:       {:.1}", report.dimensions.test_signals);
-                println!("  Dependency Hygiene: {:.1}", report.dimensions.dependency_hygiene);
+                println!(
+                    "  Test Signals:       {:.1}",
+                    report.dimensions.test_signals
+                );
+                println!(
+                    "  Dependency Hygiene: {:.1}",
+                    report.dimensions.dependency_hygiene
+                );
                 println!("  API Surface:        {:.1}", report.dimensions.api_surface);
-                println!("  Observability:      {:.1}", report.dimensions.observability);
-                println!("  Maintainability:    {:.1}", report.dimensions.maintainability);
+                println!(
+                    "  Observability:      {:.1}",
+                    report.dimensions.observability
+                );
+                println!(
+                    "  Maintainability:    {:.1}",
+                    report.dimensions.maintainability
+                );
                 if !report.findings.is_empty() {
                     println!("\nTop Findings ({}):", report.findings.len());
                     for f in report.findings.iter().take(15) {
-                        println!("  [{}] {} ({}:{}) — {}", f.severity.to_uppercase(), f.rule_id, f.file, f.line, f.message);
+                        println!(
+                            "  [{}] {} ({}:{}) — {}",
+                            f.severity.to_uppercase(),
+                            f.rule_id,
+                            f.file,
+                            f.line,
+                            f.message
+                        );
                     }
                 }
             }
         }
         Commands::Policy {
-            action: PolicyAction::Check { json_file, policy_dir },
+            action:
+                PolicyAction::Check {
+                    json_file,
+                    policy_dir,
+                },
         } => {
             let raw = std::fs::read_to_string(&json_file)
                 .with_context(|| format!("reading {}", json_file.display()))?;
@@ -335,11 +380,17 @@ async fn main() -> Result<()> {
             let plan = plan_sql_migration(&sql, SqlDialectKind::parse(&dialect))?;
             println!("{}", serde_json::to_string_pretty(&plan)?);
         }
-        Commands::Verify { bundle_file, pubkey_hex } => {
+        Commands::Verify {
+            bundle_file,
+            pubkey_hex,
+        } => {
             let raw = std::fs::read_to_string(&bundle_file)?;
             let env: DsseEnvelope = serde_json::from_str(&raw)?;
             let stmt = verify_dsse_envelope(&env, pubkey_hex.as_deref())?;
-            println!("{}", serde_json::to_string_pretty(&json!({ "valid": true, "statement": stmt }))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "valid": true, "statement": stmt }))?
+            );
         }
         Commands::Trace {
             action:
@@ -354,7 +405,10 @@ async fn main() -> Result<()> {
                     server,
                 },
         } => {
-            let url = format!("{}/api/v1/projects/{project_id}/provenance/commits", server.trim_end_matches('/'));
+            let url = format!(
+                "{}/api/v1/projects/{project_id}/provenance/commits",
+                server.trim_end_matches('/')
+            );
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
                 .build()?;
@@ -378,8 +432,9 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Serve { host, port } => {
-            let db_url = std::env::var("DATABASE_URL")
-                .unwrap_or_else(|_| "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into());
+            let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+                "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
+            });
             if let Ok(admin_url) = std::env::var("DATABASE_ADMIN_URL") {
                 let admin_db = specter_db::SpecterDb::connect(&admin_url, 2).await?;
                 admin_db.run_migrations().await?;
@@ -425,7 +480,9 @@ async fn main() -> Result<()> {
                 .await
                 .map_err(|e| anyhow::anyhow!("MCP stdio error: {e}"))?;
         }
-        Commands::Tools { action: ToolsAction::Scan { format } } => {
+        Commands::Tools {
+            action: ToolsAction::Scan { format },
+        } => {
             extra_cmds::cmd_tools_scan(&format)?;
         }
         Commands::SecurityScan { path, tools } => {
@@ -437,10 +494,19 @@ async fn main() -> Result<()> {
         Commands::Symbols { path, format } => {
             extra_cmds::cmd_symbols(&path, &format)?;
         }
-        Commands::Recipes { action: RecipesAction::List } => {
+        Commands::Recipes {
+            action: RecipesAction::List,
+        } => {
             extra_cmds::cmd_recipes_list()?;
         }
-        Commands::Recipes { action: RecipesAction::Run { recipe_id, path, execute } } => {
+        Commands::Recipes {
+            action:
+                RecipesAction::Run {
+                    recipe_id,
+                    path,
+                    execute,
+                },
+        } => {
             extra_cmds::cmd_recipes_run(&recipe_id, &path, execute)?;
         }
         Commands::Veil { file, mode } => {
@@ -450,20 +516,51 @@ async fn main() -> Result<()> {
             extra_cmds::cmd_review_board(&artifact_json)?;
         }
         Commands::Agent {
-            action: AgentAction::Run { runner, story, prompt, repo, execute, worktree, verify, auto_commit, auto_pr, acp_command },
+            action:
+                AgentAction::Run {
+                    runner,
+                    story,
+                    prompt,
+                    repo,
+                    execute,
+                    worktree,
+                    verify,
+                    auto_commit,
+                    auto_pr,
+                    acp_command,
+                },
         } => {
-            extra_cmds::cmd_agent_run(&runner, &story, &prompt, &repo, execute, worktree, verify.as_deref(), auto_commit, auto_pr, acp_command.as_deref())?;
+            extra_cmds::cmd_agent_run(
+                &runner,
+                &story,
+                &prompt,
+                &repo,
+                execute,
+                worktree,
+                verify.as_deref(),
+                auto_commit,
+                auto_pr,
+                acp_command.as_deref(),
+            )?;
         }
-        Commands::Integrate { action: IntegrateAction::Status } => {
+        Commands::Integrate {
+            action: IntegrateAction::Status,
+        } => {
             integrate::cmd_integrate_status()?;
         }
-        Commands::Integrate { action: IntegrateAction::Apply { client, dry_run } } => {
+        Commands::Integrate {
+            action: IntegrateAction::Apply { client, dry_run },
+        } => {
             integrate::cmd_integrate_apply(client.as_deref(), dry_run)?;
         }
-        Commands::Integrate { action: IntegrateAction::InitRepo { dir, force } } => {
+        Commands::Integrate {
+            action: IntegrateAction::InitRepo { dir, force },
+        } => {
             repo_scaffold::cmd_integrate_init_repo(&dir, force)?;
         }
-        Commands::Integrate { action: IntegrateAction::Hooks { dir, server, force } } => {
+        Commands::Integrate {
+            action: IntegrateAction::Hooks { dir, server, force },
+        } => {
             repo_scaffold::cmd_integrate_hooks(&dir, &server, force)?;
         }
         Commands::Healthcheck { url } => {

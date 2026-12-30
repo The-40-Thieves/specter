@@ -32,30 +32,42 @@ async fn send_json(
     } else {
         Body::empty()
     };
-    let resp = app.clone().oneshot(builder.body(req_body).unwrap()).await.unwrap();
+    let resp = app
+        .clone()
+        .oneshot(builder.body(req_body).unwrap())
+        .await
+        .unwrap();
     let status = resp.status();
     let req_id = resp
         .headers()
         .get("x-request-id")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
+        .await
+        .unwrap();
     (status, req_id, String::from_utf8_lossy(&bytes).to_string())
 }
 
 #[tokio::test]
 async fn full_http_api_rbac_metrics_and_workflows() {
-    let admin_url = std::env::var("DATABASE_ADMIN_URL")
-        .unwrap_or_else(|_| "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into());
-    let app_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into());
-    let admin_db = SpecterDb::connect(&admin_url, 2).await.expect("admin pg connect");
+    let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| {
+        "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into()
+    });
+    let app_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+        "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
+    });
+    let admin_db = SpecterDb::connect(&admin_url, 2)
+        .await
+        .expect("admin pg connect");
     admin_db.run_migrations().await.expect("migrations");
     admin_db
         .ensure_org_admin(PERSONAL_ORG_ID, "personal", "Personal", "enterprise")
         .await
         .unwrap();
-    let db = SpecterDb::connect(&app_url, 4).await.expect("app pg connect");
+    let db = SpecterDb::connect(&app_url, 4)
+        .await
+        .expect("app pg connect");
 
     let state = AppState {
         db,
@@ -131,7 +143,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::CREATED, "{body}");
-    let pid = serde_json::from_str::<Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+    let pid = serde_json::from_str::<Value>(&body).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let (st, _, _) = send_json(
         &app,
@@ -152,7 +167,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["actionable_count"], 1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["actionable_count"],
+        1
+    );
 
     let (st, _, body) = send_json(
         &app,
@@ -163,8 +181,18 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::CREATED, "{body}");
-    let snap_id = serde_json::from_str::<Value>(&body).unwrap()["snapshot"]["id"].as_str().unwrap().to_string();
-    let (st, _, _) = send_json(&app, "POST", &format!("/api/v1/snapshots/{snap_id}/fork"), "owner", None).await;
+    let snap_id = serde_json::from_str::<Value>(&body).unwrap()["snapshot"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (st, _, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/snapshots/{snap_id}/fork"),
+        "owner",
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::CREATED);
 
     let (st, _, body) = send_json(
@@ -176,7 +204,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::CREATED);
-    let rm_id = serde_json::from_str::<Value>(&body).unwrap()["roadmap"]["id"].as_str().unwrap().to_string();
+    let rm_id = serde_json::from_str::<Value>(&body).unwrap()["roadmap"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let (st, _, body) = send_json(
         &app,
         "POST",
@@ -186,7 +217,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::CREATED);
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["imported_count"], 2);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["imported_count"],
+        2
+    );
 
     let (st, _, body) = send_json(
         &app,
@@ -197,7 +231,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::CREATED);
-    let svc_id = serde_json::from_str::<Value>(&body).unwrap()["service"]["id"].as_str().unwrap().to_string();
+    let svc_id = serde_json::from_str::<Value>(&body).unwrap()["service"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let (st, _, _) = send_json(
         &app,
         "POST",
@@ -218,7 +255,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["result"]["action"], "tokenize");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["result"]["action"],
+        "tokenize"
+    );
 
     // 7. Connector RBAC + TenantVault secret sealing + Jira/GitLab/Slack dry-run routes
     let (st, _, _) = send_json(
@@ -242,7 +282,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     assert_eq!(st, StatusCode::OK, "{body}");
     let conn_v: Value = serde_json::from_str(&body).unwrap();
     let stored_ref = conn_v["secret_ref"].as_str().unwrap_or("");
-    assert!(stored_ref.starts_with("enc:v1:"), "expected sealed secret, got: {stored_ref}");
+    assert!(
+        stored_ref.starts_with("enc:v1:"),
+        "expected sealed secret, got: {stored_ref}"
+    );
     assert!(!stored_ref.contains("plain-test-value"));
 
     let (st, _, body) = send_json(
@@ -254,7 +297,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "jira");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"],
+        "jira"
+    );
 
     let (st, _, body) = send_json(
         &app,
@@ -265,7 +311,10 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "gitlab");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"],
+        "gitlab"
+    );
 
     let (st, _, body) = send_json(
         &app,
@@ -276,20 +325,51 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "slack");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"],
+        "slack"
+    );
 
     // 8. Tree-sitter Symbol Graph, Refactoring Recipes, agent-decision/v0.1, and vMCP Gateway
-    let (st, _, body) = send_json(&app, "GET", &format!("/api/v1/projects/{pid}/symbol-graph?path=../specter-core/src"), "viewer", None).await;
+    let (st, _, body) = send_json(
+        &app,
+        "GET",
+        &format!("/api/v1/projects/{pid}/symbol-graph?path=../specter-core/src"),
+        "viewer",
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert!(serde_json::from_str::<Value>(&body).unwrap()["symbol_graph"]["symbol_count"].as_u64().unwrap() > 0);
+    assert!(
+        serde_json::from_str::<Value>(&body).unwrap()["symbol_graph"]["symbol_count"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
 
     let (st, _, body) = send_json(&app, "GET", "/api/v1/recipes", "viewer", None).await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["recipes"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["recipes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
 
-    let (st, _, body) = send_json(&app, "POST", &format!("/api/v1/projects/{pid}/recipes/run"), "owner", Some(json!({ "recipe_id": "rust-fmt", "dry_run": true }))).await;
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{pid}/recipes/run"),
+        "owner",
+        Some(json!({ "recipe_id": "rust-fmt", "dry_run": true })),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["result"]["status"], "dry_run");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["result"]["status"],
+        "dry_run"
+    );
 
     // Viewer denied mutating vMCP tool (signed deny recorded)
     let (st, _, _) = send_json(&app, "POST", "/api/v1/vmcp/call", "viewer", Some(json!({ "server_slug": "specter-self", "tool_name": "veil_scan", "mode": "write", "arguments": { "text": "ok" } }))).await;
@@ -302,7 +382,14 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     assert_eq!(vmcp_v["veil_action"], "tokenize");
     let bundle = vmcp_v["transparency_bundle"].clone();
 
-    let (st, _, body) = send_json(&app, "POST", "/api/v1/provenance/bundle/verify", "viewer", Some(json!({ "bundle": bundle }))).await;
+    let (st, _, body) = send_json(
+        &app,
+        "POST",
+        "/api/v1/provenance/bundle/verify",
+        "viewer",
+        Some(json!({ "bundle": bundle })),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{body}");
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["valid"], true);
 }

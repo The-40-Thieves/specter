@@ -4,7 +4,6 @@
 pub mod agent_attestation;
 pub mod catalog;
 pub mod context;
-pub mod veil;
 pub mod domain;
 pub mod enterprise_domain;
 pub mod exec;
@@ -14,6 +13,7 @@ pub mod redact;
 pub mod rtm;
 pub mod text;
 pub mod vault;
+pub mod veil;
 
 pub use agent_attestation::{
     AGENT_DECISION_PREDICATE_TYPE, AgentDecisionInput, TRANSPARENCY_BUNDLE_VERSION,
@@ -25,10 +25,6 @@ pub use catalog::{
     builtin_modernization_templates, compute_framework_coverage,
 };
 pub use context::{AppContextSnapshot, compile_app_context};
-pub use veil::{
-    AgenticAttackCheck, VeilAction, VeilCounts, VeilMode, VeilResult,
-    DesignSecurityReport, veil_process, veil_rehydrate, evaluate_design_security,
-};
 pub use domain::{
     Artifact, ArtifactLink, ArtifactStatus, AuditLedgerEntry, CommitProvenanceRecord,
     DbMigrationPlan, ExternalLink, GateApproval, GateDecision, GenerationMode, HitlChallenge,
@@ -37,9 +33,9 @@ pub use domain::{
     WebAuthnCredential, WorkOrderStatus,
 };
 pub use enterprise_domain::{
-    A2aAgent, AgentRunRecord, AppContextSnapshotRecord, InfraBlueprintSession, CustomPolicy,
-    CustomStage, CustomTemplate, VeilAuditRecord, KbDocument, McpCatalogEntry, Roadmap,
-    RoadmapItem, SectionComment, ServiceRecord, ShippingPipeline, Team, TenantSettings, WorkOrder,
+    A2aAgent, AgentRunRecord, AppContextSnapshotRecord, CustomPolicy, CustomStage, CustomTemplate,
+    InfraBlueprintSession, KbDocument, McpCatalogEntry, Roadmap, RoadmapItem, SectionComment,
+    ServiceRecord, ShippingPipeline, Team, TenantSettings, VeilAuditRecord, WorkOrder,
 };
 pub use pipeline::{
     PipelineError, StageRule, check_role_permission, check_stage_prerequisites, stage_rule,
@@ -53,3 +49,7 @@ pub use redact::{RedactionResult, has_potential_secret, redact_secrets};
 pub use rtm::{RtmError, compute_stale_downstream, would_create_cycle};
 pub use text::{escape_html, strip_jsonc_comments};
 pub use vault::{TenantVault, VaultError};
+pub use veil::{
+    AgenticAttackCheck, DesignSecurityReport, VeilAction, VeilCounts, VeilMode, VeilResult,
+    evaluate_design_security, veil_process, veil_rehydrate,
+};

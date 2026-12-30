@@ -17,7 +17,10 @@ async fn analyzer_and_policy_pipelines_callable_standalone() {
     assert!(report.overall_score > 0.0);
     let kg = specter_analyzer::analyze_knowledge_graph(std::path::Path::new("."));
     assert!(kg.node_count > 0);
-    let veil = specter_core::veil::veil_process("alice@example.com", specter_core::veil::VeilMode::Reversible);
+    let veil = specter_core::veil::veil_process(
+        "alice@example.com",
+        specter_core::veil::VeilMode::Reversible,
+    );
     assert_eq!(veil.action, specter_core::veil::VeilAction::Tokenize);
     let rb = specter_llm::run_review_board(
         "architecture",

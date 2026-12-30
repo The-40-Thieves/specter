@@ -122,7 +122,10 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     send_frame(&mut stdin, &frames[0])?;
 
     while start.elapsed() < cfg.timeout {
-        let rem = cfg.timeout.saturating_sub(start.elapsed()).min(Duration::from_millis(250));
+        let rem = cfg
+            .timeout
+            .saturating_sub(start.elapsed())
+            .min(Duration::from_millis(250));
         match rx.recv_timeout(rem) {
             Ok(line) => {
                 let Ok(msg) = serde_json::from_str::<Value>(line.trim()) else {
@@ -173,7 +176,12 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     drop(stdin);
     let _ = child.kill();
     let _ = child.wait();
-    let stderr_excerpt = err_handle.join().unwrap_or_default().chars().take(600).collect();
+    let stderr_excerpt = err_handle
+        .join()
+        .unwrap_or_default()
+        .chars()
+        .take(600)
+        .collect();
     let success = !timed_out && !stop_reason.is_empty() && stop_reason != "error";
 
     Ok(AcpRunOutput {
@@ -203,7 +211,10 @@ mod tests {
             "method": "session/update",
             "params": { "update": { "content": { "type": "text", "text": "Patch applied." } } }
         });
-        assert_eq!(extract_acp_update_text(&notif).as_deref(), Some("Patch applied."));
+        assert_eq!(
+            extract_acp_update_text(&notif).as_deref(),
+            Some("Patch applied.")
+        );
         assert!(extract_acp_update_text(&json!({ "id": 1, "result": {} })).is_none());
     }
 }

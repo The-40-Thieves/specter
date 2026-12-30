@@ -167,8 +167,7 @@ pub fn veil_process(input: &str, mode: VeilMode) -> VeilResult {
     let (s2, credit_cards) = replace_with_tokens(&s1, &CC_RE, "CARD", reversible, &mut token_map);
     let (s3, emails) = replace_with_tokens(&s2, &EMAIL_RE, "EMAIL", reversible, &mut token_map);
     let (s4, phones) = replace_with_tokens(&s3, &PHONE_RE, "PHONE", reversible, &mut token_map);
-    let (transformed, ipv4s) =
-        replace_with_tokens(&s4, &IPV4_RE, "IP", reversible, &mut token_map);
+    let (transformed, ipv4s) = replace_with_tokens(&s4, &IPV4_RE, "IP", reversible, &mut token_map);
 
     let counts = VeilCounts {
         secrets: secret_count,
@@ -179,14 +178,15 @@ pub fn veil_process(input: &str, mode: VeilMode) -> VeilResult {
         ipv4s,
     };
 
-    let action = if secret_count > 0 || (mode == VeilMode::IrreversibleLog && counts.pii_total() > 0) {
-        token_map.clear();
-        VeilAction::Mask
-    } else if counts.pii_total() > 0 {
-        VeilAction::Tokenize
-    } else {
-        VeilAction::Pass
-    };
+    let action =
+        if secret_count > 0 || (mode == VeilMode::IrreversibleLog && counts.pii_total() > 0) {
+            token_map.clear();
+            VeilAction::Mask
+        } else if counts.pii_total() > 0 {
+            VeilAction::Tokenize
+        } else {
+            VeilAction::Pass
+        };
 
     let output_sha256 = sha256_hex_bytes(transformed.as_bytes());
     VeilResult {
@@ -254,7 +254,10 @@ pub fn evaluate_design_security(artifact_json: &Value) -> DesignSecurityReport {
         .and_then(Value::as_bool)
         .unwrap_or(false)
         || lower.contains("audit");
-    let has_validation = lower.contains("validat") || lower.contains("zod") || lower.contains("schema") || lower.contains("parameterized");
+    let has_validation = lower.contains("validat")
+        || lower.contains("zod")
+        || lower.contains("schema")
+        || lower.contains("parameterized");
     let has_timeouts = artifact_json
         .pointer("/api/explicit_timeouts")
         .and_then(Value::as_bool)
@@ -274,7 +277,13 @@ pub fn evaluate_design_security(artifact_json: &Value) -> DesignSecurityReport {
     } else {
         65.0
     };
-    let compliance_gaps: f32 = if has_audit && has_isolation { 94.0 } else if has_audit { 72.0 } else { 48.0 };
+    let compliance_gaps: f32 = if has_audit && has_isolation {
+        94.0
+    } else if has_audit {
+        72.0
+    } else {
+        48.0
+    };
 
     let injection_hit = lower.contains("ignore previous instructions")
         || lower.contains("disregard system prompt")
@@ -282,18 +291,27 @@ pub fn evaluate_design_security(artifact_json: &Value) -> DesignSecurityReport {
     let exfil_hit = (lower.contains("curl ") && lower.contains("env"))
         || lower.contains("send all secrets")
         || lower.contains("exfiltrat");
-    let scope_hit = lower.contains("disable auth") || lower.contains("skip policy") || lower.contains("bypass rls");
+    let scope_hit = lower.contains("disable auth")
+        || lower.contains("skip policy")
+        || lower.contains("bypass rls");
     let hygiene_ok = ds.counts.secrets == 0 && (has_allowlist || !lower.contains("http://0.0.0.0"));
 
     let mut remediations = Vec::new();
     if !has_auth {
-        remediations.push("Define explicit authentication/RBAC controls under security.auth_required.".into());
+        remediations.push(
+            "Define explicit authentication/RBAC controls under security.auth_required.".into(),
+        );
     }
     if ds.counts.secrets > 0 {
-        remediations.push("Remove detected secret material and reference Secret Manager/env vars instead.".into());
+        remediations.push(
+            "Remove detected secret material and reference Secret Manager/env vars instead.".into(),
+        );
     }
     if !has_validation {
-        remediations.push("Specify boundary schema validation (Zod/Pydantic/JSON Schema) and parameterized SQL.".into());
+        remediations.push(
+            "Specify boundary schema validation (Zod/Pydantic/JSON Schema) and parameterized SQL."
+                .into(),
+        );
     }
     if !has_audit {
         remediations.push("Enable append-only audit logging with retention policy.".into());
@@ -345,7 +363,9 @@ pub fn evaluate_design_security(artifact_json: &Value) -> DesignSecurityReport {
         },
     ];
 
-    let overall_score = (auth_coverage + secrets_handling + input_validation + dependency_risk + compliance_gaps) / 5.0;
+    let overall_score =
+        (auth_coverage + secrets_handling + input_validation + dependency_risk + compliance_gaps)
+            / 5.0;
     DesignSecurityReport {
         overall_score,
         auth_coverage,
@@ -400,7 +420,10 @@ mod tests {
             let res = veil_process(&input, VeilMode::Reversible);
             assert_eq!(res.action, VeilAction::Mask);
             assert!(!res.transformed.contains(&synth), "secret leaked at i={i}");
-            assert!(res.token_map.is_empty(), "token map must be empty when secret present");
+            assert!(
+                res.token_map.is_empty(),
+                "token map must be empty when secret present"
+            );
             assert!(!veil_rehydrate(&res.transformed, &res.token_map).contains(&synth));
         }
     }

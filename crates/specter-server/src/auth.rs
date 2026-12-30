@@ -29,7 +29,12 @@ impl AuthConfig {
     #[must_use]
     pub fn from_env() -> Self {
         let personal_mode = std::env::var("SPECTER_PERSONAL_MODE")
-            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .map(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
             .unwrap_or(true);
         let personal_org_id = std::env::var("SPECTER_PERSONAL_ORG_ID")
             .ok()
@@ -38,10 +43,18 @@ impl AuthConfig {
         Self {
             personal_mode,
             personal_org_id,
-            jwt_secret: std::env::var("SPECTER_JWT_SECRET").ok().filter(|s| !s.is_empty()),
-            oidc_jwks_url: std::env::var("SPECTER_OIDC_JWKS_URL").ok().filter(|s| !s.is_empty()),
-            oidc_issuer: std::env::var("SPECTER_OIDC_ISSUER").ok().filter(|s| !s.is_empty()),
-            oidc_audience: std::env::var("SPECTER_OIDC_AUDIENCE").ok().filter(|s| !s.is_empty()),
+            jwt_secret: std::env::var("SPECTER_JWT_SECRET")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            oidc_jwks_url: std::env::var("SPECTER_OIDC_JWKS_URL")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            oidc_issuer: std::env::var("SPECTER_OIDC_ISSUER")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            oidc_audience: std::env::var("SPECTER_OIDC_AUDIENCE")
+                .ok()
+                .filter(|s| !s.is_empty()),
             jwks_cache: Arc::new(RwLock::new(None)),
         }
     }
@@ -142,8 +155,7 @@ pub async fn authenticate_async(
                 .first()
                 .ok_or_else(|| AuthError::InvalidToken("empty JWKS".into()))?,
         };
-        let key = DecodingKey::from_jwk(jwk)
-            .map_err(|e| AuthError::InvalidToken(e.to_string()))?;
+        let key = DecodingKey::from_jwk(jwk).map_err(|e| AuthError::InvalidToken(e.to_string()))?;
         let mut validation = Validation::new(header.alg);
         validation.validate_exp = true;
         if let Some(iss) = &cfg.oidc_issuer {

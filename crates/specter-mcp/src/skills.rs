@@ -42,7 +42,9 @@ impl EmbeddedSkills {
                 "skill://specter-architecture-graph",
                 "references/architecture-rules.md",
                 include_str!("../../../skills/specter-architecture-graph/SKILL.md"),
-                include_str!("../../../skills/specter-architecture-graph/references/architecture-rules.md"),
+                include_str!(
+                    "../../../skills/specter-architecture-graph/references/architecture-rules.md"
+                ),
             ),
             (
                 "specter-delivery",
@@ -169,7 +171,10 @@ impl std::fmt::Debug for Backend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Fs(_) => f.write_str("Backend::Fs(SkillCatalog)"),
-            Self::Embedded(e) => f.debug_tuple("Backend::Embedded").field(&e.skills.len()).finish(),
+            Self::Embedded(e) => f
+                .debug_tuple("Backend::Embedded")
+                .field(&e.skills.len())
+                .finish(),
         }
     }
 }
@@ -192,7 +197,10 @@ impl SpecterSkillStore {
         }
         candidates.push(PathBuf::from("skills"));
         if let Ok(exe) = std::env::current_exe()
-            && let Some(root) = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent())
+            && let Some(root) = exe
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
         {
             candidates.push(root.join("skills"));
         }
@@ -343,19 +351,26 @@ mod tests {
                     else {
                         panic!("expected text contents for {}", f.uri);
                     };
-                    f.verify(text.as_bytes()).expect("SHA-256 and size match manifest");
+                    f.verify(text.as_bytes())
+                        .expect("SHA-256 and size match manifest");
                 }
             }
         }
 
-        let err = store.get_skill("skill://does-not-exist/SKILL.md").unwrap_err();
+        let err = store
+            .get_skill("skill://does-not-exist/SKILL.md")
+            .unwrap_err();
         assert_eq!(err.code.0, -32602);
 
         let dir = store
             .read_resource_directory("skill://specter-delivery")
             .expect("directory listing succeeds");
         assert!(dir.resources.iter().any(|r| r.name == "SKILL.md"));
-        assert!(dir.resources.iter().any(|r| r.name == "references" && r.is_directory()));
+        assert!(
+            dir.resources
+                .iter()
+                .any(|r| r.name == "references" && r.is_directory())
+        );
     }
 
     #[test]
@@ -372,6 +387,11 @@ mod tests {
             .read_resource_directory("skill://specter-security-gate")
             .expect("fs directory read works");
         assert!(children.resources.iter().any(|r| r.name == "SKILL.md"));
-        assert!(children.resources.iter().any(|r| r.name == "references" && r.is_directory()));
+        assert!(
+            children
+                .resources
+                .iter()
+                .any(|r| r.name == "references" && r.is_directory())
+        );
     }
 }

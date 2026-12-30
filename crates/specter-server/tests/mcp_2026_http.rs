@@ -90,9 +90,15 @@ async fn stateless_2026_07_28_discover_skills_and_tasks_lifecycle() {
         "expected 2026-07-28 in {versions:?}"
     );
     assert!(dres["ttlMs"].is_u64(), "expected ttlMs in {dres}");
-    assert!(dres["cacheScope"].is_string(), "expected cacheScope in {dres}");
+    assert!(
+        dres["cacheScope"].is_string(),
+        "expected cacheScope in {dres}"
+    );
     let exts = &dres["capabilities"]["extensions"];
-    assert_eq!(exts["io.modelcontextprotocol/skills"]["directoryRead"], json!(true));
+    assert_eq!(
+        exts["io.modelcontextprotocol/skills"]["directoryRead"],
+        json!(true)
+    );
     assert!(exts.get("io.modelcontextprotocol/ui").is_some());
     assert!(exts.get("io.modelcontextprotocol/tasks").is_some());
 
@@ -151,7 +157,11 @@ async fn stateless_2026_07_28_discover_skills_and_tasks_lifecycle() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{create_resp}");
-    assert_eq!(create_resp["result"]["resultType"], json!("task"), "{create_resp}");
+    assert_eq!(
+        create_resp["result"]["resultType"],
+        json!("task"),
+        "{create_resp}"
+    );
     let task_id = create_resp["result"]["taskId"]
         .as_str()
         .expect("taskId")
@@ -235,5 +245,9 @@ async fn stateless_2026_07_28_discover_skills_and_tasks_lifecycle() {
     )
     .await;
     assert_eq!(cancel_st, StatusCode::OK, "{cancel_resp}");
-    assert_eq!(cancel_resp["result"]["resultType"], json!("complete"), "{cancel_resp}");
+    assert_eq!(
+        cancel_resp["result"]["resultType"],
+        json!("complete"),
+        "{cancel_resp}"
+    );
 }

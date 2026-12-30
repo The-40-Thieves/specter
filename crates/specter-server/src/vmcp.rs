@@ -3,6 +3,7 @@
 //! and standardized `agent-decision/v0.1` Ed25519 DSSE attestation helpers.
 
 use chrono::Utc;
+use reqwest::Url;
 use serde_json::{Value, json};
 use specter_analyzer::{builtin_refactoring_recipes, discover_local_toolchain};
 use specter_core::{
@@ -15,7 +16,6 @@ use specter_core::{
 use specter_jcs::sha256_hex_bytes;
 use std::path::Path;
 use std::time::Duration;
-use reqwest::Url;
 
 const VMCP_HTTP_TIMEOUT_SECS: u64 = 20;
 const VMCP_STDIO_TIMEOUT_SECS: u64 = 20;
@@ -47,7 +47,11 @@ pub(crate) fn call_self_tool(tool_name: &str, args: &Value) -> Result<Value, Str
     match tool_name {
         "veil_scan" => {
             let text = args.get("text").and_then(Value::as_str).unwrap_or("");
-            let mode = VeilMode::parse(args.get("mode").and_then(Value::as_str).unwrap_or("reversible"));
+            let mode = VeilMode::parse(
+                args.get("mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reversible"),
+            );
             Ok(serde_json::to_value(veil_process(text, mode)).unwrap_or(json!({})))
         }
         "toolchain_summary" => {
@@ -63,7 +67,11 @@ pub(crate) fn call_self_tool(tool_name: &str, args: &Value) -> Result<Value, Str
 }
 
 /// Forward a JSON-RPC request (`tools/list` or `tools/call`) to an external HTTP MCP server.
-pub(crate) async fn call_http_mcp(endpoint: &str, method: &str, params: Value) -> Result<Value, String> {
+pub(crate) async fn call_http_mcp(
+    endpoint: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
     let url = validate_vmcp_http_url(endpoint)?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
@@ -91,7 +99,11 @@ pub(crate) async fn call_http_mcp(endpoint: &str, method: &str, params: Value) -
 }
 
 /// Forward a single bounded `tools/list` probe to a registered stdio MCP binary.
-pub(crate) fn probe_stdio_mcp(command_line: &str, method: &str, params: Value) -> Result<Value, String> {
+pub(crate) fn probe_stdio_mcp(
+    command_line: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
     let mut parts = command_line.split_whitespace();
     let bin = parts.next().ok_or("empty stdio command")?;
     let args: Vec<&str> = parts.collect();
@@ -148,8 +160,8 @@ pub(crate) fn attest_vmcp_decision(
         },
     )
     .map_err(|e| e.to_string())?;
-    let bundle = build_transparency_bundle(&env, "specter.local/vmcp/v1", &[])
-        .map_err(|e| e.to_string())?;
+    let bundle =
+        build_transparency_bundle(&env, "specter.local/vmcp/v1", &[]).map_err(|e| e.to_string())?;
     let env_val = serde_json::to_value(&env).unwrap_or(json!({}));
     Ok((env_val, bundle, sig_hex))
 }

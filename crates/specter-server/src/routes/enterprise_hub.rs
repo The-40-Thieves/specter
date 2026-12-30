@@ -3,7 +3,10 @@
 //! 9 Industry Frameworks + Custom Policies, MCP Catalog, A2A Agents, Agent Runs,
 //! Tenant Settings, SpecterVeil Audit/Tester, Insights Economics, Connector Catalog & IDE Configs.
 
-use crate::{ApiError, AppState, auth_ctx, rbac::{require_admin, require_writer}};
+use crate::{
+    ApiError, AppState, auth_ctx,
+    rbac::{require_admin, require_writer},
+};
 use axum::{
     Json,
     extract::{Path, State},
@@ -30,9 +33,16 @@ pub(crate) struct CreateServiceReq {
     monthly_cost_usd: Option<f64>,
 }
 
-pub(crate) async fn list_services(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_services(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let services = state.db.list_services(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let services = state
+        .db
+        .list_services(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "services": services })))
 }
 
@@ -81,8 +91,14 @@ pub(crate) async fn create_infra_blueprint_plan(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let svc = state.db.get_service(&ctx, service_id).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
-    let provider = req.cloud_provider.unwrap_or_else(|| svc.cloud_provider.clone());
+    let svc = state
+        .db
+        .get_service(&ctx, service_id)
+        .await
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+    let provider = req
+        .cloud_provider
+        .unwrap_or_else(|| svc.cloud_provider.clone());
     let cpu = req.cpu.unwrap_or(1.0).max(0.25);
     let mem = req.memory_gb.unwrap_or(1.0).max(0.5);
     let tf = format!(
@@ -104,14 +120,25 @@ pub(crate) async fn create_infra_blueprint_plan(
     Ok((StatusCode::CREATED, Json(json!({ "session": session }))))
 }
 
-pub(crate) async fn list_teams(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_teams(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let teams = state.db.list_teams(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let teams = state
+        .db
+        .list_teams(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "teams": teams })))
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct CreateTeamReq { slug: String, name: String, description: Option<String> }
+pub(crate) struct CreateTeamReq {
+    slug: String,
+    name: String,
+    description: Option<String>,
+}
 
 pub(crate) async fn create_team(
     headers: HeaderMap,
@@ -120,19 +147,38 @@ pub(crate) async fn create_team(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_admin(&ctx)?;
-    let team = state.db.create_team(&ctx, &req.slug, &req.name, req.description.as_deref().unwrap_or(""))
-        .await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let team = state
+        .db
+        .create_team(
+            &ctx,
+            &req.slug,
+            &req.name,
+            req.description.as_deref().unwrap_or(""),
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "team": team }))))
 }
 
-pub(crate) async fn list_roadmaps(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_roadmaps(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let roadmaps = state.db.list_roadmaps(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let roadmaps = state
+        .db
+        .list_roadmaps(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "roadmaps": roadmaps })))
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct CreateRoadmapReq { name: String, year: Option<i32>, description: Option<String> }
+pub(crate) struct CreateRoadmapReq {
+    name: String,
+    year: Option<i32>,
+    description: Option<String>,
+}
 
 pub(crate) async fn create_roadmap(
     headers: HeaderMap,
@@ -141,8 +187,17 @@ pub(crate) async fn create_roadmap(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let rm = state.db.create_roadmap(&ctx, None, &req.name, req.year.unwrap_or(2026), req.description.as_deref().unwrap_or(""))
-        .await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let rm = state
+        .db
+        .create_roadmap(
+            &ctx,
+            None,
+            &req.name,
+            req.year.unwrap_or(2026),
+            req.description.as_deref().unwrap_or(""),
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "roadmap": rm }))))
 }
 
@@ -152,12 +207,21 @@ pub(crate) async fn list_roadmap_items(
     Path(roadmap_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let items = state.db.list_roadmap_items(&ctx, roadmap_id).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let items = state
+        .db
+        .list_roadmap_items(&ctx, roadmap_id)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "items": items })))
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct CreateRoadmapItemReq { title: String, quarter: Option<String>, epic_code: Option<String>, intent_stub: Option<String> }
+pub(crate) struct CreateRoadmapItemReq {
+    title: String,
+    quarter: Option<String>,
+    epic_code: Option<String>,
+    intent_stub: Option<String>,
+}
 
 pub(crate) async fn create_roadmap_item(
     headers: HeaderMap,
@@ -168,22 +232,36 @@ pub(crate) async fn create_roadmap_item(
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
     let empty = json!([]);
-    let item = state.db.create_roadmap_item(&ctx, &NewRoadmapItem {
-        roadmap_id,
-        title: &req.title,
-        quarter: req.quarter.as_deref().unwrap_or("Q1"),
-        status: "planned",
-        epic_code: req.epic_code.as_deref().unwrap_or(""),
-        intent_stub: req.intent_stub.as_deref().unwrap_or(""),
-        dependencies_json: &empty,
-        linked_project_id: None,
-    }).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let item = state
+        .db
+        .create_roadmap_item(
+            &ctx,
+            &NewRoadmapItem {
+                roadmap_id,
+                title: &req.title,
+                quarter: req.quarter.as_deref().unwrap_or("Q1"),
+                status: "planned",
+                epic_code: req.epic_code.as_deref().unwrap_or(""),
+                intent_stub: req.intent_stub.as_deref().unwrap_or(""),
+                dependencies_json: &empty,
+                linked_project_id: None,
+            },
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "item": item }))))
 }
 
-pub(crate) async fn list_kb(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_kb(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let docs = state.db.list_kb_documents(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let docs = state
+        .db
+        .list_kb_documents(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "documents": docs })))
 }
 
@@ -204,34 +282,74 @@ pub(crate) async fn create_kb(
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
     let ds = veil_process(&req.content_md, VeilMode::Reversible);
-    if let Err(e) = state.db.append_veil_log(&ctx, "kb_ingest", ds.action.as_str(), &ds.input_sha256, &ds.output_sha256, &ds.counts.to_json()).await {
+    if let Err(e) = state
+        .db
+        .append_veil_log(
+            &ctx,
+            "kb_ingest",
+            ds.action.as_str(),
+            &ds.input_sha256,
+            &ds.output_sha256,
+            &ds.counts.to_json(),
+        )
+        .await
+    {
         tracing::warn!(error = %e, "failed to record veil log for kb_ingest");
     }
-    let doc = state.db.create_kb_document(&ctx, &NewKbDoc {
-        team_id: None,
-        title: &req.title,
-        source_type: "upload",
-        source_ref: "",
-        content_md: &ds.transformed,
-        priority: req.priority.as_deref().unwrap_or("mandatory"),
-        stage_scope: req.stage_scope.as_deref().unwrap_or("all"),
-        folder: req.folder.as_deref().unwrap_or("general"),
-    }).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok((StatusCode::CREATED, Json(json!({ "document": doc, "veil_action": ds.action.as_str() }))))
+    let doc = state
+        .db
+        .create_kb_document(
+            &ctx,
+            &NewKbDoc {
+                team_id: None,
+                title: &req.title,
+                source_type: "upload",
+                source_ref: "",
+                content_md: &ds.transformed,
+                priority: req.priority.as_deref().unwrap_or("mandatory"),
+                stage_scope: req.stage_scope.as_deref().unwrap_or("all"),
+                folder: req.folder.as_deref().unwrap_or("general"),
+            },
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "document": doc, "veil_action": ds.action.as_str() })),
+    ))
 }
 
-pub(crate) async fn list_templates(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_templates(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let custom = state.db.list_custom_templates(&ctx).await.unwrap_or_default();
-    Ok(Json(json!({ "builtin": builtin_modernization_templates(), "custom": custom })))
+    let custom = state
+        .db
+        .list_custom_templates(&ctx)
+        .await
+        .unwrap_or_default();
+    Ok(Json(
+        json!({ "builtin": builtin_modernization_templates(), "custom": custom }),
+    ))
 }
 
-pub(crate) async fn list_frameworks(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_frameworks(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let _ctx = auth_ctx(&headers, &state).await?;
     let active_controls = vec![
-        "auth".into(), "tenant_isolation".into(), "encryption".into(),
-        "audit".into(), "immutability".into(), "secrets".into(),
-        "pii_masking".into(), "allowlist".into(), "traceability".into(), "retention".into(),
+        "auth".into(),
+        "tenant_isolation".into(),
+        "encryption".into(),
+        "audit".into(),
+        "immutability".into(),
+        "secrets".into(),
+        "pii_masking".into(),
+        "allowlist".into(),
+        "traceability".into(),
+        "retention".into(),
     ];
     Ok(Json(json!({
         "frameworks": builtin_industry_frameworks(),
@@ -239,16 +357,27 @@ pub(crate) async fn list_frameworks(headers: HeaderMap, State(state): State<AppS
     })))
 }
 
-pub(crate) async fn list_custom_policies(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_custom_policies(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let rows = state.db.list_custom_policies(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let rows = state
+        .db
+        .list_custom_policies(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "policies": rows })))
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateCustomPolicyReq {
-    name: String, category: Option<String>, framework: Option<String>,
-    stage_scope: Option<String>, rule_description: Option<String>, rego_source: Option<String>,
+    name: String,
+    category: Option<String>,
+    framework: Option<String>,
+    stage_scope: Option<String>,
+    rule_description: Option<String>,
+    rego_source: Option<String>,
 }
 
 pub(crate) async fn create_custom_policy(
@@ -258,28 +387,47 @@ pub(crate) async fn create_custom_policy(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_admin(&ctx)?;
-    let row = state.db.create_custom_policy(&ctx, &NewCustomPolicy {
-        team_id: None,
-        name: &req.name,
-        category: req.category.as_deref().unwrap_or("security"),
-        framework: req.framework.as_deref().unwrap_or("OWASP"),
-        stage_scope: req.stage_scope.as_deref().unwrap_or("all"),
-        rule_description: req.rule_description.as_deref().unwrap_or(""),
-        rego_source: req.rego_source.as_deref().unwrap_or(""),
-    }).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let row = state
+        .db
+        .create_custom_policy(
+            &ctx,
+            &NewCustomPolicy {
+                team_id: None,
+                name: &req.name,
+                category: req.category.as_deref().unwrap_or("security"),
+                framework: req.framework.as_deref().unwrap_or("OWASP"),
+                stage_scope: req.stage_scope.as_deref().unwrap_or("all"),
+                rule_description: req.rule_description.as_deref().unwrap_or(""),
+                rego_source: req.rego_source.as_deref().unwrap_or(""),
+            },
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "policy": row }))))
 }
 
-pub(crate) async fn list_custom_stages(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_custom_stages(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let rows = state.db.list_custom_stages(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let rows = state
+        .db
+        .list_custom_stages(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "stages": rows })))
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateCustomStageReq {
-    slug: String, name: String, position_after: Option<String>, journey_scope: Option<String>,
-    system_prompt: Option<String>, user_prompt: Option<String>, requires_approval: Option<bool>,
+    slug: String,
+    name: String,
+    position_after: Option<String>,
+    journey_scope: Option<String>,
+    system_prompt: Option<String>,
+    user_prompt: Option<String>,
+    requires_approval: Option<bool>,
 }
 
 pub(crate) async fn create_custom_stage(
@@ -290,43 +438,78 @@ pub(crate) async fn create_custom_stage(
     let ctx = auth_ctx(&headers, &state).await?;
     require_admin(&ctx)?;
     let empty = json!([]);
-    let row = state.db.create_custom_stage(&ctx, &NewCustomStage {
-        slug: &req.slug,
-        name: &req.name,
-        position_after: req.position_after.as_deref().unwrap_or("architecture"),
-        journey_scope: req.journey_scope.as_deref().unwrap_or("both"),
-        system_prompt: req.system_prompt.as_deref().unwrap_or(""),
-        user_prompt: req.user_prompt.as_deref().unwrap_or(""),
-        required_sections: &empty,
-        hard_deps: &empty,
-        soft_deps: &empty,
-        context_budget: 8000,
-        requires_approval: req.requires_approval.unwrap_or(true),
-    }).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let row = state
+        .db
+        .create_custom_stage(
+            &ctx,
+            &NewCustomStage {
+                slug: &req.slug,
+                name: &req.name,
+                position_after: req.position_after.as_deref().unwrap_or("architecture"),
+                journey_scope: req.journey_scope.as_deref().unwrap_or("both"),
+                system_prompt: req.system_prompt.as_deref().unwrap_or(""),
+                user_prompt: req.user_prompt.as_deref().unwrap_or(""),
+                required_sections: &empty,
+                hard_deps: &empty,
+                soft_deps: &empty,
+                context_budget: 8000,
+                requires_approval: req.requires_approval.unwrap_or(true),
+            },
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "stage": row }))))
 }
 
-pub(crate) async fn list_mcp_catalog(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_mcp_catalog(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let entries = state.db.list_mcp_catalog(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let entries = state
+        .db
+        .list_mcp_catalog(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "entries": entries })))
 }
 
-pub(crate) async fn list_a2a_agents(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_a2a_agents(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let agents = state.db.list_a2a_agents(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let agents = state
+        .db
+        .list_a2a_agents(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "agents": agents })))
 }
 
-pub(crate) async fn list_agent_runs(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_agent_runs(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let runs = state.db.list_agent_runs(&ctx, 50).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let runs = state
+        .db
+        .list_agent_runs(&ctx, 50)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "runs": runs })))
 }
 
-pub(crate) async fn get_tenant_settings(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn get_tenant_settings(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let s = state.db.get_tenant_settings(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let s = state
+        .db
+        .get_tenant_settings(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "settings": s })))
 }
 
@@ -344,19 +527,38 @@ pub(crate) async fn update_tenant_settings(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_admin(&ctx)?;
-    let s = state.db.upsert_tenant_settings(&ctx, &req.default_model_tier, req.allow_unapproved_access.unwrap_or(false), &req.feature_flags_json)
-        .await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let s = state
+        .db
+        .upsert_tenant_settings(
+            &ctx,
+            &req.default_model_tier,
+            req.allow_unapproved_access.unwrap_or(false),
+            &req.feature_flags_json,
+        )
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "settings": s })))
 }
 
-pub(crate) async fn list_veil_logs(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn list_veil_logs(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let logs = state.db.list_veil_logs(&ctx, 100).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let logs = state
+        .db
+        .list_veil_logs(&ctx, 100)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "logs": logs })))
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct VeilInspectReq { text: String, mode: Option<String>, surface: Option<String> }
+pub(crate) struct VeilInspectReq {
+    text: String,
+    mode: Option<String>,
+    surface: Option<String>,
+}
 
 pub(crate) async fn inspect_veil(
     headers: HeaderMap,
@@ -366,22 +568,33 @@ pub(crate) async fn inspect_veil(
     let ctx = auth_ctx(&headers, &state).await?;
     let mode = VeilMode::parse(req.mode.as_deref().unwrap_or("reversible"));
     let res = veil_process(&req.text, mode);
-    if let Err(e) = state.db.append_veil_log(
-        &ctx,
-        req.surface.as_deref().unwrap_or("api_inspect"),
-        res.action.as_str(),
-        &res.input_sha256,
-        &res.output_sha256,
-        &res.counts.to_json(),
-    ).await {
+    if let Err(e) = state
+        .db
+        .append_veil_log(
+            &ctx,
+            req.surface.as_deref().unwrap_or("api_inspect"),
+            res.action.as_str(),
+            &res.input_sha256,
+            &res.output_sha256,
+            &res.counts.to_json(),
+        )
+        .await
+    {
         tracing::warn!(error = %e, "failed to record veil log for inspect");
     }
     Ok(Json(json!({ "result": res })))
 }
 
-pub(crate) async fn get_insights(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn get_insights(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
-    let summary = state.db.get_insights_summary(&ctx).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let summary = state
+        .db
+        .get_insights_summary(&ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "insights": summary })))
 }
 
@@ -397,26 +610,33 @@ fn resolved_specter_exe() -> String {
             return s;
         }
     }
-    "E:/Projects/specter/target/release/specter.exe".to_string()
+    "specter".to_string()
 }
 
 pub(crate) async fn get_ide_configs() -> Json<Value> {
     let exe = resolved_specter_exe();
-    let base_url = std::env::var("SPECTER_PUBLIC_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:8080".into());
+    let base_url =
+        std::env::var("SPECTER_PUBLIC_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
     let remote_mcp_url = format!("{}/mcp", base_url.trim_end_matches('/'));
 
     let std_stdio = json!({ "mcpServers": { "specter": { "command": exe, "args": ["mcp"] } } });
     let std_http = json!({ "mcpServers": { "specter": { "url": remote_mcp_url } } });
-    let vscode_stdio = json!({ "servers": { "specter": { "type": "stdio", "command": exe, "args": ["mcp"] } } });
-    let vscode_http = json!({ "servers": { "specter": { "type": "http", "url": remote_mcp_url } } });
+    let vscode_stdio =
+        json!({ "servers": { "specter": { "type": "stdio", "command": exe, "args": ["mcp"] } } });
+    let vscode_http =
+        json!({ "servers": { "specter": { "type": "http", "url": remote_mcp_url } } });
     let opencode_stdio = json!({ "mcp": { "specter": { "type": "local", "command": [exe, "mcp"], "enabled": true } } });
     let opencode_http = json!({ "mcp": { "specter": { "type": "remote", "url": remote_mcp_url, "enabled": true } } });
     let toml_stdio = format!("[mcp_servers.specter]\ncommand = \"{exe}\"\nargs = [\"mcp\"]");
     let toml_http = format!("[mcp_servers.specter]\nurl = \"{remote_mcp_url}\"");
-    let continue_stdio = format!("name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp");
-    let continue_http = format!("name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    url: \"{remote_mcp_url}\"");
-    let hermes_stdio = format!("mcp_servers:\n  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"");
+    let continue_stdio = format!(
+        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    command: \"{exe}\"\n    args:\n      - mcp"
+    );
+    let continue_http = format!(
+        "name: specter-mcp\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: specter\n    url: \"{remote_mcp_url}\""
+    );
+    let hermes_stdio =
+        format!("mcp_servers:\n  specter:\n    command: \"{exe}\"\n    args:\n      - \"mcp\"");
     let hermes_http = format!("mcp_servers:\n  specter:\n    url: \"{remote_mcp_url}\"");
 
     Json(json!({

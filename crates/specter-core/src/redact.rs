@@ -14,9 +14,15 @@ fn rules() -> &'static [(&'static str, Regex)] {
     static RULES: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
     RULES.get_or_init(|| {
         let defs = [
-            ("private_key_block", r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+            (
+                "private_key_block",
+                r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+            ),
             ("aws_access_key", r"\bAKIA[0-9A-Z]{16}\b"),
-            ("github_token", r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b"),
+            (
+                "github_token",
+                r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b",
+            ),
             ("openai_key", r"\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b"),
             ("anthropic_key", r"\bsk-ant-[A-Za-z0-9_-]{20,}\b"),
             ("google_api_key", r"\bAIza[0-9A-Za-z_-]{35}\b"),

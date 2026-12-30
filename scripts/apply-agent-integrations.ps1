@@ -7,14 +7,16 @@
 # - NEVER prints or logs secret values.
 
 $ErrorActionPreference = 'Continue'
-$exe = 'E:/Projects/specter/target/release/specter.exe'
-$appsDir = 'E:/Projects/specter/apps/mcp-apps/dist'
+$repoRoot = (Split-Path -Parent $PSScriptRoot) -replace '\\', '/'
+$exe = "$repoRoot/target/release/specter.exe"
+$appsDir = "$repoRoot/apps/mcp-apps/dist"
+$skillsDir = "$repoRoot/skills"
 $dbUrl = 'postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter'
 $ts = Get-Date -Format 'yyyyMMddHHmmss'
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $machPath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-$env:PATH = "$userPath;$machPath;$env:USERPROFILE\.local\bin;$env:USERPROFILE\.grok\bin;$env:USERPROFILE\.hermes\bin;E:\Developer Box\Node\npm-global;$env:APPDATA\npm;$env:PATH"
+$env:PATH = "$userPath;$machPath;$env:USERPROFILE\.local\bin;$env:USERPROFILE\.grok\bin;$env:USERPROFILE\.hermes\bin;$env:APPDATA\npm;$env:PATH"
 
 Write-Output "=== 1. CLI-MANAGED REGISTRATIONS ==="
 
@@ -83,12 +85,14 @@ import json, os, re, shutil, sys
 from pathlib import Path
 
 ts = sys.argv[1]
-exe = "E:/Projects/specter/target/release/specter.exe"
-apps_dir = "E:/Projects/specter/apps/mcp-apps/dist"
+exe = sys.argv[2]
+apps_dir = sys.argv[3]
+skills_dir = sys.argv[4]
 db_url = "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter"
 env_map = {
     "DATABASE_URL": db_url,
     "SPECTER_MCP_APPS_DIR": apps_dir,
+    "SPECTER_SKILLS_DIR": skills_dir,
     "SPECTER_PERSONAL_MODE": "true",
 }
 
@@ -235,6 +239,6 @@ ensure_codex_toml(os.path.join(home, ".codex", "config.toml"))
 ensure_grok_toml(os.path.join(home, ".grok", "config.toml"))
 '@
 
-$pyExe = "C:\Users\misla\.venv\Scripts\python.exe"
+$pyExe = Join-Path $env:USERPROFILE ".venv\Scripts\python.exe"
 if (-not (Test-Path $pyExe)) { $pyExe = "python" }
-$pyCode | & $pyExe - $ts
+$pyCode | & $pyExe - $ts $exe $appsDir $skillsDir

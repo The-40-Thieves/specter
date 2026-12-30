@@ -151,16 +151,40 @@ impl SpecterDb {
 
     pub async fn get_insights_summary(&self, ctx: &TenantContext) -> Result<Value, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
-        let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects").fetch_one(&mut *tx).await?;
-        let artifacts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM artifacts").fetch_one(&mut *tx).await?;
-        let approved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM artifacts WHERE status = 'approved'").fetch_one(&mut *tx).await?;
-        let work_orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM work_orders").fetch_one(&mut *tx).await?;
-        let wo_done: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM work_orders WHERE status = 'completed'").fetch_one(&mut *tx).await?;
-        let commits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM commit_provenance").fetch_one(&mut *tx).await?;
-        let ds_masked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM veil_audit_log WHERE action = 'mask'").fetch_one(&mut *tx).await?;
-        let llm_calls: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM llm_invocations").fetch_one(&mut *tx).await?;
-        let avg_latency: f64 = sqlx::query_scalar("SELECT COALESCE(AVG(latency_ms)::float8, 0) FROM llm_invocations").fetch_one(&mut *tx).await?;
-        let agent_runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs").fetch_one(&mut *tx).await?;
+        let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
+            .fetch_one(&mut *tx)
+            .await?;
+        let artifacts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM artifacts")
+            .fetch_one(&mut *tx)
+            .await?;
+        let approved: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM artifacts WHERE status = 'approved'")
+                .fetch_one(&mut *tx)
+                .await?;
+        let work_orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM work_orders")
+            .fetch_one(&mut *tx)
+            .await?;
+        let wo_done: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM work_orders WHERE status = 'completed'")
+                .fetch_one(&mut *tx)
+                .await?;
+        let commits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM commit_provenance")
+            .fetch_one(&mut *tx)
+            .await?;
+        let ds_masked: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM veil_audit_log WHERE action = 'mask'")
+                .fetch_one(&mut *tx)
+                .await?;
+        let llm_calls: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM llm_invocations")
+            .fetch_one(&mut *tx)
+            .await?;
+        let avg_latency: f64 =
+            sqlx::query_scalar("SELECT COALESCE(AVG(latency_ms)::float8, 0) FROM llm_invocations")
+                .fetch_one(&mut *tx)
+                .await?;
+        let agent_runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs")
+            .fetch_one(&mut *tx)
+            .await?;
         tx.commit().await?;
         let estimated_saved_hours = (artifacts as f64 * 2.5) + (wo_done as f64 * 1.5);
         Ok(json!({
@@ -181,30 +205,49 @@ impl SpecterDb {
 
 fn map_mcp_entry(r: &PgRow) -> McpCatalogEntry {
     McpCatalogEntry {
-        id: r.get("id"), org_id: r.get("org_id"), slug: r.get("slug"), name: r.get("name"),
-        transport: r.get("transport"), endpoint_or_cmd: r.get("endpoint_or_cmd"),
-        auth_mode: r.get("auth_mode"), skill_group: r.get("skill_group"),
-        capabilities_json: r.get("capabilities_json"), enabled: r.get("enabled"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        slug: r.get("slug"),
+        name: r.get("name"),
+        transport: r.get("transport"),
+        endpoint_or_cmd: r.get("endpoint_or_cmd"),
+        auth_mode: r.get("auth_mode"),
+        skill_group: r.get("skill_group"),
+        capabilities_json: r.get("capabilities_json"),
+        enabled: r.get("enabled"),
         created_at: r.get("created_at"),
     }
 }
 
 fn map_a2a(r: &PgRow) -> A2aAgent {
     A2aAgent {
-        id: r.get("id"), org_id: r.get("org_id"), slug: r.get("slug"), name: r.get("name"),
-        agent_card_url: r.get("agent_card_url"), protocol_version: r.get("protocol_version"),
-        allowed_stages: r.get("allowed_stages"), enabled: r.get("enabled"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        slug: r.get("slug"),
+        name: r.get("name"),
+        agent_card_url: r.get("agent_card_url"),
+        protocol_version: r.get("protocol_version"),
+        allowed_stages: r.get("allowed_stages"),
+        enabled: r.get("enabled"),
         created_at: r.get("created_at"),
     }
 }
 
 fn map_agent_run(r: &PgRow) -> AgentRunRecord {
     AgentRunRecord {
-        id: r.get("id"), org_id: r.get("org_id"), project_id: r.get("project_id"),
-        work_order_id: r.get("work_order_id"), runner: r.get("runner"), mode: r.get("mode"),
-        status: r.get("status"), branch_name: r.get("branch_name"), pr_url: r.get("pr_url"),
-        input_json: r.get("input_json"), output_json: r.get("output_json"),
-        duration_ms: r.get("duration_ms"), error_text: r.get("error_text"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        project_id: r.get("project_id"),
+        work_order_id: r.get("work_order_id"),
+        runner: r.get("runner"),
+        mode: r.get("mode"),
+        status: r.get("status"),
+        branch_name: r.get("branch_name"),
+        pr_url: r.get("pr_url"),
+        input_json: r.get("input_json"),
+        output_json: r.get("output_json"),
+        duration_ms: r.get("duration_ms"),
+        error_text: r.get("error_text"),
         created_at: r.get("created_at"),
     }
 }

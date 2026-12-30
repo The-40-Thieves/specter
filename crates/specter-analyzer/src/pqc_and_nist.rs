@@ -9,7 +9,13 @@ use crate::score_types::{
 use regex::Regex;
 use std::sync::OnceLock;
 
-type PqcRule = (&'static str, &'static str, &'static str, &'static str, Regex);
+type PqcRule = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Regex,
+);
 
 fn pqc_rules() -> &'static [PqcRule] {
     static RULES: OnceLock<Vec<PqcRule>> = OnceLock::new();
@@ -35,7 +41,11 @@ pub fn scan_pqc_lines(rel_path: &str, content: &str) -> Vec<PqcFinding> {
     let mut hits = Vec::new();
     for (idx, line) in content.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed.starts_with("//") || trimmed.starts_with('#') || trimmed.starts_with('*') || trimmed.starts_with("/*") {
+        if trimmed.starts_with("//")
+            || trimmed.starts_with('#')
+            || trimmed.starts_with('*')
+            || trimmed.starts_with("/*")
+        {
             continue;
         }
         for (alg, status, repl, sev, re) in pqc_rules() {
@@ -69,18 +79,29 @@ pub fn maturity_tier(score: f32) -> String {
 }
 
 #[must_use]
-pub fn derive_health_dimensions(dims: &DimensionScores, metrics: &RepoMetrics, pqc_count: usize) -> HealthDimensions {
+pub fn derive_health_dimensions(
+    dims: &DimensionScores,
+    metrics: &RepoMetrics,
+    pqc_count: usize,
+) -> HealthDimensions {
     let pqc_penalty = (pqc_count as f32 * 4.0).min(25.0);
     let r = |v: f32| (v.clamp(0.0, 100.0) * 10.0).round() / 10.0;
     HealthDimensions {
         security_boundaries: r(dims.security_posture - pqc_penalty * 0.6),
         control_clarity: r(dims.complexity * 0.55 + dims.maintainability * 0.45),
         code_craft: r(dims.modularity * 0.4 + dims.complexity * 0.35 + dims.test_signals * 0.25),
-        data_footprint: r(if metrics.embedded_sql_snippets > 10 { 68.0 } else { 86.0 } - (metrics.files_scanned as f32 * 0.02).min(12.0)),
+        data_footprint: r(if metrics.embedded_sql_snippets > 10 {
+            68.0
+        } else {
+            86.0
+        } - (metrics.files_scanned as f32 * 0.02).min(12.0)),
         mental_load: r(dims.complexity * 0.6 + dims.modularity * 0.4),
         architectural_coupling: r(dims.modularity * 0.65 + dims.api_surface * 0.35),
         intent_clarity: r(dims.maintainability * 0.6 + dims.api_surface * 0.4),
-        change_resilience: r(dims.dependency_hygiene * 0.4 + dims.test_signals * 0.35 + dims.modularity * 0.25 - pqc_penalty * 0.4),
+        change_resilience: r(dims.dependency_hygiene * 0.4
+            + dims.test_signals * 0.35
+            + dims.modularity * 0.25
+            - pqc_penalty * 0.4),
     }
 }
 
@@ -99,7 +120,11 @@ pub fn derive_nist_csf(dims: &DimensionScores, pqc_count: usize) -> NistCsfBreak
 }
 
 #[must_use]
-pub fn build_roadmap(dims: &DimensionScores, findings: &[Finding], metrics: &RepoMetrics) -> ScoreRoadmap {
+pub fn build_roadmap(
+    dims: &DimensionScores,
+    findings: &[Finding],
+    metrics: &RepoMetrics,
+) -> ScoreRoadmap {
     let mut wins = Vec::new();
     for (idx, f) in findings.iter().take(5).enumerate() {
         wins.push(QuickWin {
@@ -112,7 +137,11 @@ pub fn build_roadmap(dims: &DimensionScores, findings: &[Finding], metrics: &Rep
                 "medium" => 1.5,
                 _ => 0.8,
             },
-            effort: if f.rule_id == "MOD-OVERSIZED" { "M".into() } else { "S".into() },
+            effort: if f.rule_id == "MOD-OVERSIZED" {
+                "M".into()
+            } else {
+                "S".into()
+            },
         });
     }
     if wins.is_empty() && dims.observability < 70.0 {
@@ -126,12 +155,16 @@ pub fn build_roadmap(dims: &DimensionScores, findings: &[Finding], metrics: &Rep
     }
     let surprising_fact = format!(
         "{} files averaged {:.1} branches/function across {} parsed functions ({} test files).",
-        metrics.files_scanned, metrics.avg_branch_complexity, metrics.function_count, metrics.test_files
+        metrics.files_scanned,
+        metrics.avg_branch_complexity,
+        metrics.function_count,
+        metrics.test_files
     );
     let gold_standard_hint = if dims.modularity >= 95.0 && dims.security_posture >= 95.0 {
         "Repository meets Gold Standard modularity and security posture targets.".into()
     } else {
-        "Keep modules under 600 LOC with explicit error handling and AST-clean security boundaries.".into()
+        "Keep modules under 600 LOC with explicit error handling and AST-clean security boundaries."
+            .into()
     };
     ScoreRoadmap {
         gold_standard_hint,
@@ -142,17 +175,44 @@ pub fn build_roadmap(dims: &DimensionScores, findings: &[Finding], metrics: &Rep
 
 /// Compare two SpecterScore™ reports and emit dimension deltas.
 #[must_use]
-pub fn compare_score_reports(prev: &SpecterScoreReport, curr: &SpecterScoreReport) -> ScoreComparison {
+pub fn compare_score_reports(
+    prev: &SpecterScoreReport,
+    curr: &SpecterScoreReport,
+) -> ScoreComparison {
     let mut deltas = std::collections::BTreeMap::new();
     let r = |v: f32| (v * 10.0).round() / 10.0;
-    deltas.insert("security_posture".into(), r(curr.dimensions.security_posture - prev.dimensions.security_posture));
-    deltas.insert("modularity".into(), r(curr.dimensions.modularity - prev.dimensions.modularity));
-    deltas.insert("complexity".into(), r(curr.dimensions.complexity - prev.dimensions.complexity));
-    deltas.insert("test_signals".into(), r(curr.dimensions.test_signals - prev.dimensions.test_signals));
-    deltas.insert("dependency_hygiene".into(), r(curr.dimensions.dependency_hygiene - prev.dimensions.dependency_hygiene));
-    deltas.insert("api_surface".into(), r(curr.dimensions.api_surface - prev.dimensions.api_surface));
-    deltas.insert("observability".into(), r(curr.dimensions.observability - prev.dimensions.observability));
-    deltas.insert("maintainability".into(), r(curr.dimensions.maintainability - prev.dimensions.maintainability));
+    deltas.insert(
+        "security_posture".into(),
+        r(curr.dimensions.security_posture - prev.dimensions.security_posture),
+    );
+    deltas.insert(
+        "modularity".into(),
+        r(curr.dimensions.modularity - prev.dimensions.modularity),
+    );
+    deltas.insert(
+        "complexity".into(),
+        r(curr.dimensions.complexity - prev.dimensions.complexity),
+    );
+    deltas.insert(
+        "test_signals".into(),
+        r(curr.dimensions.test_signals - prev.dimensions.test_signals),
+    );
+    deltas.insert(
+        "dependency_hygiene".into(),
+        r(curr.dimensions.dependency_hygiene - prev.dimensions.dependency_hygiene),
+    );
+    deltas.insert(
+        "api_surface".into(),
+        r(curr.dimensions.api_surface - prev.dimensions.api_surface),
+    );
+    deltas.insert(
+        "observability".into(),
+        r(curr.dimensions.observability - prev.dimensions.observability),
+    );
+    deltas.insert(
+        "maintainability".into(),
+        r(curr.dimensions.maintainability - prev.dimensions.maintainability),
+    );
     ScoreComparison {
         previous_overall: prev.overall_score,
         current_overall: curr.overall_score,
@@ -168,14 +228,23 @@ pub fn compare_score_reports(prev: &SpecterScoreReport, curr: &SpecterScoreRepor
 #[must_use]
 pub fn render_score_report_html(report: &SpecterScoreReport) -> String {
     let rows: String = [
-        ("Security Boundaries", report.health_dimensions.security_boundaries),
+        (
+            "Security Boundaries",
+            report.health_dimensions.security_boundaries,
+        ),
         ("Control Clarity", report.health_dimensions.control_clarity),
         ("Code Craft", report.health_dimensions.code_craft),
         ("Data Footprint", report.health_dimensions.data_footprint),
         ("Mental Load", report.health_dimensions.mental_load),
-        ("Architectural Coupling", report.health_dimensions.architectural_coupling),
+        (
+            "Architectural Coupling",
+            report.health_dimensions.architectural_coupling,
+        ),
         ("Intent Clarity", report.health_dimensions.intent_clarity),
-        ("Change Resilience", report.health_dimensions.change_resilience),
+        (
+            "Change Resilience",
+            report.health_dimensions.change_resilience,
+        ),
     ]
     .iter()
     .map(|(k, v)| format!("<tr><td>{k}</td><td><strong>{v:.1}</strong></td></tr>"))

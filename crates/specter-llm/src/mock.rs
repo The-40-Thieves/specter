@@ -3,7 +3,11 @@
 use serde_json::{Value, json};
 use specter_core::Stage;
 
-pub fn mock_stage_artifact(project_name: &str, stage: Stage, prompt: &str) -> (String, Value, String) {
+pub fn mock_stage_artifact(
+    project_name: &str,
+    stage: Stage,
+    prompt: &str,
+) -> (String, Value, String) {
     let clean_prompt = if prompt.trim().is_empty() {
         "Build a secure, multi-tenant, auditable software platform with clear governance."
     } else {

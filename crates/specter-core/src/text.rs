@@ -25,7 +25,10 @@ mod tests {
 
     #[test]
     fn escapes_html_and_strips_jsonc_comments() {
-        assert_eq!(escape_html("<a href=\"x\">'&'</a>"), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
+        assert_eq!(
+            escape_html("<a href=\"x\">'&'</a>"),
+            "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;"
+        );
         let cleaned = strip_jsonc_comments("// header\n{\"ok\": true}\n  // note\n");
         assert_eq!(cleaned.trim(), "{\"ok\": true}");
     }

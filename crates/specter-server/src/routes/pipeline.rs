@@ -225,7 +225,13 @@ pub(crate) async fn create_gate_challenge(
     let expires_at = Utc::now() + Duration::minutes(5);
     let ch = state
         .db
-        .create_hitl_challenge(&ctx, artifact.id, &artifact.content_sha256, &challenge_b64, expires_at)
+        .create_hitl_challenge(
+            &ctx,
+            artifact.id,
+            &artifact.content_sha256,
+            &challenge_b64,
+            expires_at,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!(ch))))
@@ -258,8 +264,12 @@ pub(crate) async fn decide_gate(
 
     let mut hitl_method = "session".to_string();
     if let Some(ref assertion) = req.passkey_assertion {
-        let ch_id = Uuid::parse_str(&assertion.challenge_id)
-            .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid challenge_id: {e}")))?;
+        let ch_id = Uuid::parse_str(&assertion.challenge_id).map_err(|e| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("invalid challenge_id: {e}"),
+            )
+        })?;
         let ch = state
             .db
             .consume_hitl_challenge(&ctx, ch_id)
@@ -382,5 +392,7 @@ pub(crate) async fn decide_gate(
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    Ok(Json(json!({ "approval": approval, "verdict": verdict, "hitl_method": hitl_method })))
+    Ok(Json(
+        json!({ "approval": approval, "verdict": verdict, "hitl_method": hitl_method }),
+    ))
 }

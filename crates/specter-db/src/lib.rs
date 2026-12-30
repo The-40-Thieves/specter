@@ -5,7 +5,6 @@
 mod analysis;
 mod artifacts;
 mod connectors;
-mod workflow_ops;
 mod governance;
 mod governance_ops;
 pub mod neon;
@@ -13,13 +12,14 @@ mod projects;
 mod provenance;
 mod registry_ops;
 mod services_ops;
+mod workflow_ops;
 
 pub use connectors::ConnectorConfigRow;
-pub use workflow_ops::{NewRoadmapItem, NewWorkOrder};
 pub use governance_ops::{NewCustomPolicy, NewCustomStage, NewKbDoc};
 pub use registry_ops::NewAgentRun;
 pub use services_ops::NewService;
 pub use sqlx as sqlx_exports;
+pub use workflow_ops::{NewRoadmapItem, NewWorkOrder};
 
 use serde_json::Value;
 use specter_core::{
@@ -79,7 +79,9 @@ impl SpecterDb {
 
     /// Run portable SQL migrations (typically executed with `DATABASE_ADMIN_URL`).
     pub async fn run_migrations(&self) -> Result<(), DbError> {
-        sqlx::migrate!("../../db/migrations").run(&self.pool).await?;
+        sqlx::migrate!("../../db/migrations")
+            .run(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -174,7 +176,8 @@ impl SpecterDb {
         payload_json: &Value,
     ) -> Result<AuditLedgerEntry, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
-        let entry = Self::append_audit_tx(&mut tx, ctx, project_id, event_type, payload_json).await?;
+        let entry =
+            Self::append_audit_tx(&mut tx, ctx, project_id, event_type, payload_json).await?;
         tx.commit().await?;
         Ok(entry)
     }

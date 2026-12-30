@@ -17,7 +17,10 @@ pub(crate) fn require_role(ctx: &TenantContext, allowed: &[Role]) -> Result<(), 
     );
     Err(ApiError(
         StatusCode::FORBIDDEN,
-        format!("role '{}' is not permitted to perform this action", ctx.actor_role.as_str()),
+        format!(
+            "role '{}' is not permitted to perform this action",
+            ctx.actor_role.as_str()
+        ),
     ))
 }
 
@@ -38,5 +41,8 @@ pub(crate) fn require_writer(ctx: &TenantContext) -> Result<(), ApiError> {
 
 /// Restrict tenant settings, policies, custom stages, and admin operations.
 pub(crate) fn require_admin(ctx: &TenantContext) -> Result<(), ApiError> {
-    require_role(ctx, &[Role::Owner, Role::Security, Role::Platform, Role::Architect])
+    require_role(
+        ctx,
+        &[Role::Owner, Role::Security, Role::Platform, Role::Architect],
+    )
 }

@@ -117,10 +117,11 @@ pub fn plan_sql_migration(
     source_dialect: SqlDialectKind,
 ) -> Result<MigrationPlanOutput, SqlPlannerError> {
     let dialect = source_dialect.dialect_box();
-    let statements = Parser::parse_sql(dialect.as_ref(), sql).map_err(|e| SqlPlannerError::Parse {
-        dialect: source_dialect.as_str().to_string(),
-        message: e.to_string(),
-    })?;
+    let statements =
+        Parser::parse_sql(dialect.as_ref(), sql).map_err(|e| SqlPlannerError::Parse {
+            dialect: source_dialect.as_str().to_string(),
+            message: e.to_string(),
+        })?;
 
     let mut tables = Vec::new();
     let mut dropped_objects = Vec::new();
@@ -171,7 +172,9 @@ pub fn plan_sql_migration(
 
                 for constraint in &ct.constraints {
                     match constraint {
-                        TableConstraint::PrimaryKey { columns: pk_cols, .. } => {
+                        TableConstraint::PrimaryKey {
+                            columns: pk_cols, ..
+                        } => {
                             for pkc in pk_cols {
                                 if let Some(c) = columns.iter_mut().find(|c| c.name == pkc.value) {
                                     c.primary_key = true;
@@ -189,7 +192,8 @@ pub fn plan_sql_migration(
                                 .map(|c| c.value.clone())
                                 .collect::<Vec<_>>()
                                 .join(", ");
-                            let target = foreign_table.to_string().replace(['[', ']', '`', '"'], "");
+                            let target =
+                                foreign_table.to_string().replace(['[', ']', '`', '"'], "");
                             fk_list.push(format!("({fk_col_names}) -> {target}"));
                             risks.push(MigrationRisk {
                                 code: "DB-FK-INDEX".into(),
@@ -231,7 +235,9 @@ pub fn plan_sql_migration(
                     foreign_keys: fk_list,
                 });
             }
-            Statement::Drop { names, object_type, .. } => {
+            Statement::Drop {
+                names, object_type, ..
+            } => {
                 for n in names {
                     let obj = n.to_string();
                     dropped_objects.push(obj.clone());
@@ -244,7 +250,9 @@ pub fn plan_sql_migration(
                     });
                 }
             }
-            Statement::AlterTable { name, operations, .. } => {
+            Statement::AlterTable {
+                name, operations, ..
+            } => {
                 let tbl = name.to_string();
                 for op in operations {
                     let op_str = op.to_string();
@@ -253,8 +261,11 @@ pub fn plan_sql_migration(
                             code: "DB-DROP-COLUMN".into(),
                             severity: "high".into(),
                             object: tbl.clone(),
-                            message: format!("Potentially breaking ALTER TABLE operation: {op_str}"),
-                            recommendation: "Use expand-and-contract pattern across two releases.".into(),
+                            message: format!(
+                                "Potentially breaking ALTER TABLE operation: {op_str}"
+                            ),
+                            recommendation: "Use expand-and-contract pattern across two releases."
+                                .into(),
                         });
                     }
                 }
@@ -281,7 +292,11 @@ pub fn plan_sql_migration(
         },
         risks,
         generated_ddl: pg_ddl.join("\n\n"),
-        rollback_ddl: rollback_ddl.into_iter().rev().collect::<Vec<_>>().join("\n"),
+        rollback_ddl: rollback_ddl
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n"),
         checklist,
     })
 }
@@ -365,6 +380,10 @@ mod tests {
         assert!(plan.generated_ddl.contains("NUMERIC(19,4)"));
         assert!(plan.generated_ddl.contains("TIMESTAMPTZ"));
         assert!(plan.generated_ddl.contains("BOOLEAN"));
-        assert!(plan.risks.iter().any(|r| r.code == "DB-DESTRUCTIVE-DROP" && r.severity == "critical"));
+        assert!(
+            plan.risks
+                .iter()
+                .any(|r| r.code == "DB-DESTRUCTIVE-DROP" && r.severity == "critical")
+        );
     }
 }

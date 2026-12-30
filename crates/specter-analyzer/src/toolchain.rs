@@ -42,37 +42,89 @@ const KNOWN_TOOLS: &[(&str, &str, &str)] = &[
     ("codex", "ai_agents", "Coding Agent runner + MCP client"),
     ("grok", "ai_agents", "Coding Agent runner + MCP client"),
     ("hermes", "ai_agents", "Coding Agent runner + MCP client"),
-    ("opencode", "ai_agents", "OpenCode AI coding agent + MCP client"),
-    ("gemini", "ai_agents", "Coding Agent runner (CLI + ACP) + MCP client"),
+    (
+        "opencode",
+        "ai_agents",
+        "OpenCode AI coding agent + MCP client",
+    ),
+    (
+        "gemini",
+        "ai_agents",
+        "Coding Agent runner (CLI + ACP) + MCP client",
+    ),
     ("agy", "ai_agents", "Antigravity IDE CLI + MCP plugin host"),
     ("cursor", "ai_agents", "IDE + MCP client"),
     ("code", "ai_agents", "VS Code IDE + MCP client"),
-    ("trivy", "security_scanners", "Container/FS/CVE scanner bridge"),
-    ("gitleaks", "security_scanners", "Secret leak scanner bridge"),
-    ("osv-scanner", "security_scanners", "Open-source CVE scanner bridge"),
+    (
+        "trivy",
+        "security_scanners",
+        "Container/FS/CVE scanner bridge",
+    ),
+    (
+        "gitleaks",
+        "security_scanners",
+        "Secret leak scanner bridge",
+    ),
+    (
+        "osv-scanner",
+        "security_scanners",
+        "Open-source CVE scanner bridge",
+    ),
     ("bandit", "security_scanners", "Python SAST scanner bridge"),
-    ("cargo-audit", "security_scanners", "Rust crate advisory scanner bridge"),
-    ("semgrep", "security_scanners", "Polyglot SAST scanner bridge"),
+    (
+        "cargo-audit",
+        "security_scanners",
+        "Rust crate advisory scanner bridge",
+    ),
+    (
+        "semgrep",
+        "security_scanners",
+        "Polyglot SAST scanner bridge",
+    ),
     ("grype", "security_scanners", "SBOM vulnerability scanner"),
-    ("graphify", "code_intelligence", "Code graph intelligence bridge"),
+    (
+        "graphify",
+        "code_intelligence",
+        "Code graph intelligence bridge",
+    ),
     ("d2", "code_intelligence", "Architecture diagram rendering"),
     ("dot", "code_intelligence", "Graphviz diagram rendering"),
     ("axe", "quality_linters", "WCAG 2.2 accessibility auditing"),
-    ("html-validate", "quality_linters", "HTML standards validation"),
-    ("design.md", "quality_linters", "Design token specification check"),
+    (
+        "html-validate",
+        "quality_linters",
+        "HTML standards validation",
+    ),
+    (
+        "design.md",
+        "quality_linters",
+        "Design token specification check",
+    ),
     ("ruff", "quality_linters", "Python lint & format gate"),
     ("mypy", "quality_linters", "Python strict typecheck gate"),
-    ("basedpyright", "quality_linters", "Python language server gate"),
+    (
+        "basedpyright",
+        "quality_linters",
+        "Python language server gate",
+    ),
     ("pytest", "quality_linters", "Python test gate"),
     ("biome", "quality_linters", "TS/JS lint & format gate"),
     ("eslint", "quality_linters", "TS/JS lint gate"),
     ("prettier", "quality_linters", "Formatter gate"),
     ("tsc", "quality_linters", "TypeScript compiler gate"),
     ("playwright", "quality_linters", "Browser E2E QA gate"),
-    ("git", "vcs_pm", "Source control, co-change, commit provenance"),
+    (
+        "git",
+        "vcs_pm",
+        "Source control, co-change, commit provenance",
+    ),
     ("gh", "vcs_pm", "GitHub PR/repo automation"),
     ("mcpvault", "vcs_pm", "Local secret vault integration"),
-    ("reliquary-tc", "vcs_pm", "Provenance & credential pattern peer"),
+    (
+        "reliquary-tc",
+        "vcs_pm",
+        "Provenance & credential pattern peer",
+    ),
     ("obsidian-tc", "vcs_pm", "Obsidian KB sync bridge"),
     ("gcloud", "cloud_iac", "GCP Cloud Run/Secret Manager deploy"),
     ("aws", "cloud_iac", "AWS Cloud Blueprint / ECR / EKS"),
@@ -84,7 +136,11 @@ const KNOWN_TOOLS: &[(&str, &str, &str)] = &[
     ("railway", "cloud_iac", "Railway PaaS deployment"),
     ("wrangler", "cloud_iac", "Cloudflare Workers edge deploy"),
     ("terraform", "cloud_iac", "Cloud Blueprint IaC validation"),
-    ("docker", "containers_k8s", "Container build & local PG17 runtime"),
+    (
+        "docker",
+        "containers_k8s",
+        "Container build & local PG17 runtime",
+    ),
     ("kubectl", "containers_k8s", "Kubernetes rollout target"),
     ("psql", "databases", "PostgreSQL 17 inspection & migration"),
     ("sqlite3", "databases", "Local SQLite inspection"),
@@ -119,12 +175,15 @@ pub fn discover_local_toolchain() -> LocalToolchainReport {
     for (name, cat, role) in KNOWN_TOOLS {
         if let Some(p) = find_cli(name) {
             total_found += 1;
-            by_cat.entry((*cat).to_string()).or_default().push(DiscoveredTool {
-                name: (*name).to_string(),
-                category: (*cat).to_string(),
-                path: p.display().to_string(),
-                integration_role: (*role).to_string(),
-            });
+            by_cat
+                .entry((*cat).to_string())
+                .or_default()
+                .push(DiscoveredTool {
+                    name: (*name).to_string(),
+                    category: (*cat).to_string(),
+                    path: p.display().to_string(),
+                    integration_role: (*role).to_string(),
+                });
         }
     }
     LocalToolchainReport {
@@ -168,7 +227,11 @@ fn validate_agent_config(path: &Path, raw_bytes: &[u8]) -> (bool, Option<String>
         "toml" => (true, None, raw.contains("[mcp_servers.specter]")),
         "yaml" | "yml" => {
             if raw.lines().any(|l| l.starts_with('\t')) {
-                return (false, Some("YAML syntax error: tab indentation".into()), false);
+                return (
+                    false,
+                    Some("YAML syntax error: tab indentation".into()),
+                    false,
+                );
             }
             let in_hermes = raw
                 .lines()
@@ -180,7 +243,9 @@ fn validate_agent_config(path: &Path, raw_bytes: &[u8]) -> (bool, Option<String>
                 .lines()
                 .skip_while(|l| l.trim() != "mcpServers:")
                 .skip(1)
-                .take_while(|l| l.is_empty() || l.starts_with(' ') || l.trim_start().starts_with('-'))
+                .take_while(|l| {
+                    l.is_empty() || l.starts_with(' ') || l.trim_start().starts_with('-')
+                })
                 .any(|l| {
                     let t = l.trim().trim_start_matches('-').trim();
                     matches!(t, "name: specter" | "name: \"specter\"" | "name: 'specter'")
@@ -192,24 +257,44 @@ fn validate_agent_config(path: &Path, raw_bytes: &[u8]) -> (bool, Option<String>
 }
 
 fn check_agent_config_statuses() -> Vec<AgentConfigStatus> {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_default();
     let appdata = std::env::var("APPDATA").unwrap_or_default();
     let localapp = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let candidates = [
         ("claude-code", format!(r"{home}\.claude.json")),
-        ("claude-desktop", format!(r"{appdata}\Claude\claude_desktop_config.json")),
+        (
+            "claude-desktop",
+            format!(r"{appdata}\Claude\claude_desktop_config.json"),
+        ),
         ("codex", format!(r"{home}\.codex\config.toml")),
         ("grok", format!(r"{home}\.grok\config.toml")),
         ("hermes", format!(r"{localapp}\Hermes\config.yaml")),
         ("gemini", format!(r"{home}\.gemini\settings.json")),
         ("cursor", format!(r"{home}\.cursor\mcp.json")),
         ("vscode", format!(r"{appdata}\Code\User\mcp.json")),
-        ("opencode", format!(r"{home}\.config\opencode\opencode.jsonc")),
-        ("windsurf", format!(r"{home}\.codeium\windsurf\mcp_config.json")),
-        ("antigravity", format!(r"{home}\.gemini\config\plugins\specter\mcp_config.json")),
-        ("github-copilot", format!(r"{home}\.copilot\mcp-config.json")),
+        (
+            "opencode",
+            format!(r"{home}\.config\opencode\opencode.jsonc"),
+        ),
+        (
+            "windsurf",
+            format!(r"{home}\.codeium\windsurf\mcp_config.json"),
+        ),
+        (
+            "antigravity",
+            format!(r"{home}\.gemini\config\plugins\specter\mcp_config.json"),
+        ),
+        (
+            "github-copilot",
+            format!(r"{home}\.copilot\mcp-config.json"),
+        ),
         ("kiro", format!(r"{home}\.kiro\settings\mcp.json")),
-        ("continue", format!(r"{home}\.continue\mcpServers\specter.yaml")),
+        (
+            "continue",
+            format!(r"{home}\.continue\mcpServers\specter.yaml"),
+        ),
     ];
     candidates
         .into_iter()
@@ -227,7 +312,8 @@ fn check_agent_config_statuses() -> Vec<AgentConfigStatus> {
             }
             match std::fs::read(&p) {
                 Ok(bytes) => {
-                    let (valid_syntax, syntax_error, specter_registered) = validate_agent_config(&p, &bytes);
+                    let (valid_syntax, syntax_error, specter_registered) =
+                        validate_agent_config(&p, &bytes);
                     AgentConfigStatus {
                         client: client.to_string(),
                         config_path: path,

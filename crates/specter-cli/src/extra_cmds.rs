@@ -16,7 +16,10 @@ pub fn cmd_tools_scan(format: &str) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
-    println!("Specter Local Toolchain Scan — {} CLIs found", report.total_found);
+    println!(
+        "Specter Local Toolchain Scan — {} CLIs found",
+        report.total_found
+    );
     for (cat, list) in &report.tools_by_category {
         println!("\n[{cat}] ({})", list.len());
         for t in list {
@@ -39,7 +42,12 @@ pub fn cmd_tools_scan(format: &str) -> Result<()> {
 
 pub fn cmd_security_scan(path: &Path, tools_csv: Option<&str>) -> Result<()> {
     let requested: Vec<String> = tools_csv
-        .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+        .map(|s| {
+            s.split(',')
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     let res = run_local_security_scanners(path, &requested);
     println!("{}", serde_json::to_string_pretty(&res)?);
@@ -61,11 +69,20 @@ pub fn cmd_graph(path: &Path, format: &str) -> Result<()> {
     );
     println!("\nTop PageRank Nodes:");
     for n in report.top_nodes.iter().take(10) {
-        println!("  {:.4}  blast={:<2} deg={:<2} {}", n.pagerank, n.blast_radius, n.degree, n.id);
+        println!(
+            "  {:.4}  blast={:<2} deg={:<2} {}",
+            n.pagerank, n.blast_radius, n.degree, n.id
+        );
     }
     println!("\n6 Architecture Rules:");
     for r in &report.architecture_rules {
-        println!("  [{}] {:<22} {} ({} hits)", r.status.to_uppercase(), r.rule_id, r.name, r.count);
+        println!(
+            "  [{}] {:<22} {} ({} hits)",
+            r.status.to_uppercase(),
+            r.rule_id,
+            r.name,
+            r.count
+        );
     }
     Ok(())
 }
@@ -74,20 +91,26 @@ pub fn cmd_veil(file: &Path, mode_str: &str) -> Result<()> {
     let raw = std::fs::read_to_string(file)?;
     let mode = VeilMode::parse(mode_str);
     let res = veil_process(&raw, mode);
-    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-        "action": res.action,
-        "input_sha256": res.input_sha256,
-        "output_sha256": res.output_sha256,
-        "counts": res.counts,
-        "transformed_preview": res.transformed.chars().take(400).collect::<String>(),
-    }))?);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "action": res.action,
+            "input_sha256": res.input_sha256,
+            "output_sha256": res.output_sha256,
+            "counts": res.counts,
+            "transformed_preview": res.transformed.chars().take(400).collect::<String>(),
+        }))?
+    );
     Ok(())
 }
 
 pub fn cmd_review_board(artifact_json: &Path) -> Result<()> {
     let raw = std::fs::read_to_string(artifact_json)?;
     let val: serde_json::Value = serde_json::from_str(&raw)?;
-    let stage = val.get("stage").and_then(serde_json::Value::as_str).unwrap_or("architecture");
+    let stage = val
+        .get("stage")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("architecture");
     let report = run_review_board(stage, &val);
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
@@ -108,17 +131,26 @@ pub fn cmd_symbols(path: &Path, format: &str) -> Result<()> {
         report.dead_symbols.len()
     );
     for s in report.top_symbols.iter().take(12) {
-        println!("  blast={:<2} callers={:<2} callees={:<2} {:<10} {}:{} ({})", s.blast_radius, s.callers, s.callees, s.kind, s.file, s.line, s.name);
+        println!(
+            "  blast={:<2} callers={:<2} callees={:<2} {:<10} {}:{} ({})",
+            s.blast_radius, s.callers, s.callees, s.kind, s.file, s.line, s.name
+        );
     }
     Ok(())
 }
 
 pub fn cmd_recipes_list() -> Result<()> {
     let recipes = builtin_refactoring_recipes();
-    println!("Specter Deterministic Refactoring Recipes ({})", recipes.len());
+    println!(
+        "Specter Deterministic Refactoring Recipes ({})",
+        recipes.len()
+    );
     for r in recipes {
         let mark = if r.tool_installed { "READY" } else { "missing" };
-        println!("  {:<24} {:<10} [{:<7}] {}", r.id, r.language, mark, r.description);
+        println!(
+            "  {:<24} {:<10} [{:<7}] {}",
+            r.id, r.language, mark, r.description
+        );
     }
     Ok(())
 }

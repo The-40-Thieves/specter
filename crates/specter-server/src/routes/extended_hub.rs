@@ -3,7 +3,10 @@
 //! Custom Template creation, Custom Stage validation, Roadmap bulk CSV/MD import,
 //! and dependency-layered Batch Coding Agent planning/execution.
 
-use crate::{ApiError, AppState, auth_ctx, rbac::{require_admin, require_writer}};
+use crate::{
+    ApiError, AppState, auth_ctx,
+    rbac::{require_admin, require_writer},
+};
 use axum::{
     Json,
     extract::{Path, State},
@@ -46,12 +49,14 @@ pub(crate) async fn create_shipping_pipeline(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let steps = req.steps_json.unwrap_or_else(|| json!([
-        { "kind": "build", "name": "Compile & Package" },
-        { "kind": "scan", "name": "SpecterScore & Security Scan" },
-        { "kind": "gate", "name": "Policy & DSSE Approval" },
-        { "kind": "deploy", "name": "Rollout" }
-    ]));
+    let steps = req.steps_json.unwrap_or_else(|| {
+        json!([
+            { "kind": "build", "name": "Compile & Package" },
+            { "kind": "scan", "name": "SpecterScore & Security Scan" },
+            { "kind": "gate", "name": "Policy & DSSE Approval" },
+            { "kind": "deploy", "name": "Rollout" }
+        ])
+    });
     let preflight = json!({ "checked": true, "ready": true, "checks": ["rls_verified", "secrets_externalized", "tests_green"] });
     let row = state
         .db
@@ -149,7 +154,15 @@ pub(crate) async fn create_custom_template(
     let cfg = req.config_json.unwrap_or_else(|| json!({}));
     let row = state
         .db
-        .create_custom_template(&ctx, &req.slug, &req.name, &req.category, &req.source_stack, &req.target_stack, &cfg)
+        .create_custom_template(
+            &ctx,
+            &req.slug,
+            &req.name,
+            &req.category,
+            &req.source_stack,
+            &req.target_stack,
+            &cfg,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "template": row }))))
@@ -171,12 +184,23 @@ pub(crate) async fn validate_custom_stage(
     let _ctx = auth_ctx(&headers, &state).await?;
     let mut errors = Vec::new();
     let slug_ok = !req.slug.is_empty()
-        && req.slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+        && req
+            .slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
     if !slug_ok {
         errors.push("slug must use lowercase letters, digits, '-' or '_'");
     }
     let valid_positions: HashSet<&str> = [
-        "assessment", "intent", "brd", "prd", "prd_spec", "architecture", "ui_design", "user_stories", "qa_tests",
+        "assessment",
+        "intent",
+        "brd",
+        "prd",
+        "prd_spec",
+        "architecture",
+        "ui_design",
+        "user_stories",
+        "qa_tests",
     ]
     .into_iter()
     .collect();
@@ -187,10 +211,16 @@ pub(crate) async fn validate_custom_stage(
     if !(512..=128_000).contains(&budget) {
         errors.push("context_budget must be between 512 and 128000 tokens");
     }
-    if req.hard_deps.as_deref().is_some_and(|deps| deps.iter().any(|d| d == &req.slug)) {
+    if req
+        .hard_deps
+        .as_deref()
+        .is_some_and(|deps| deps.iter().any(|d| d == &req.slug))
+    {
         errors.push("custom stage cannot depend on itself");
     }
-    Ok(Json(json!({ "valid": errors.is_empty(), "errors": errors })))
+    Ok(Json(
+        json!({ "valid": errors.is_empty(), "errors": errors }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -219,7 +249,9 @@ pub(crate) async fn import_roadmap_items(
             trimmed.split(',').map(str::trim).collect()
         };
         let (quarter, title, epic) = match parts.as_slice() {
-            [q, t, e, ..] if matches!(q.to_ascii_uppercase().as_str(), "Q1" | "Q2" | "Q3" | "Q4") => {
+            [q, t, e, ..]
+                if matches!(q.to_ascii_uppercase().as_str(), "Q1" | "Q2" | "Q3" | "Q4") =>
+            {
                 (q.to_ascii_uppercase(), *t, *e)
             }
             [q, t] if matches!(q.to_ascii_uppercase().as_str(), "Q1" | "Q2" | "Q3" | "Q4") => {
@@ -249,7 +281,10 @@ pub(crate) async fn import_roadmap_items(
             .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         created.push(item);
     }
-    Ok((StatusCode::CREATED, Json(json!({ "imported_count": created.len(), "items": created }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "imported_count": created.len(), "items": created })),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,7 +319,12 @@ pub(crate) async fn run_coding_agent_batch(
             depends_on: w
                 .depends_on
                 .as_array()
-                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default(),
         })
         .collect();
@@ -330,5 +370,7 @@ pub(crate) async fn run_coding_agent_batch(
             .await;
         runs.push(res);
     }
-    Ok(Json(json!({ "mode": mode, "layers": layers, "runs": runs })))
+    Ok(Json(
+        json!({ "mode": mode, "layers": layers, "runs": runs }),
+    ))
 }

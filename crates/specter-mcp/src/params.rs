@@ -127,7 +127,10 @@ pub fn app_resource_meta() -> MetaObject {
 #[must_use]
 pub fn skills_inline_meta() -> MetaObject {
     let mut meta = MetaObject::new();
-    meta.insert("ui".into(), json!({ "resourceUri": UI_SKILLS_EXPLORER_URI }));
+    meta.insert(
+        "ui".into(),
+        json!({ "resourceUri": UI_SKILLS_EXPLORER_URI }),
+    );
     meta
 }
 

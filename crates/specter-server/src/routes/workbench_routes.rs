@@ -84,7 +84,11 @@ pub(crate) async fn run_coding_agent_endpoint(
                 input_json: &input_val,
                 output_json: &output_val,
                 duration_ms: result.duration_ms as i32,
-                error_text: if result.stderr_excerpt.is_empty() { None } else { Some(&result.stderr_excerpt) },
+                error_text: if result.stderr_excerpt.is_empty() {
+                    None
+                } else {
+                    Some(&result.stderr_excerpt)
+                },
             },
         )
         .await
@@ -142,7 +146,10 @@ pub(crate) async fn get_scan_report_html(
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], render_score_report_html(&report)))
+    Ok((
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        render_score_report_html(&report),
+    ))
 }
 
 pub(crate) async fn compare_scans(
@@ -157,7 +164,9 @@ pub(crate) async fn compare_scans(
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if scans.len() < 2 {
-        return Ok(Json(json!({ "comparable": false, "message": "Need at least 2 scans to compare." })));
+        return Ok(Json(
+            json!({ "comparable": false, "message": "Need at least 2 scans to compare." }),
+        ));
     }
     let latest = &scans[0];
     let prev = &scans[1];

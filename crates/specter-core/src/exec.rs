@@ -51,7 +51,11 @@ pub fn candidate_bin_dirs() -> Vec<PathBuf> {
         }
     }
     if let Ok(localapp) = std::env::var("LOCALAPPDATA") {
-        dirs.push(PathBuf::from(localapp).join("Programs").join("@opencode-aidesktop"));
+        dirs.push(
+            PathBuf::from(localapp)
+                .join("Programs")
+                .join("@opencode-aidesktop"),
+        );
     }
     // Dynamic JDK `bin` directories under E:\Developer Box\Java\*
     if let Ok(entries) = std::fs::read_dir(r"E:\Developer Box\Java") {
@@ -121,7 +125,11 @@ pub fn find_cli(name: &str) -> Option<PathBuf> {
 
 /// Build `(program, argv)` wrapping Windows `.cmd`/`.bat`/`.ps1` shims safely.
 #[must_use]
-pub fn wrap_command_for_platform(exe: &Path, args: &[&str], is_windows: bool) -> (String, Vec<String>) {
+pub fn wrap_command_for_platform(
+    exe: &Path,
+    args: &[&str],
+    is_windows: bool,
+) -> (String, Vec<String>) {
     let exe_str = exe.to_string_lossy().to_string();
     let ext = exe
         .extension()
@@ -222,15 +230,21 @@ mod tests {
 
     #[test]
     fn wraps_windows_cmd_and_ps1_shims() {
-        let (prog, argv) = wrap_command_for_platform(Path::new(r"C:\npm\codex.cmd"), &["exec", "hi"], true);
+        let (prog, argv) =
+            wrap_command_for_platform(Path::new(r"C:\npm\codex.cmd"), &["exec", "hi"], true);
         assert_eq!(prog, "cmd.exe");
         assert_eq!(argv, vec!["/C", r"C:\npm\codex.cmd", "exec", "hi"]);
 
-        let (prog2, argv2) = wrap_command_for_platform(Path::new(r"C:\scripts\run.ps1"), &["-Flag"], true);
+        let (prog2, argv2) =
+            wrap_command_for_platform(Path::new(r"C:\scripts\run.ps1"), &["-Flag"], true);
         assert_eq!(prog2, "powershell.exe");
-        assert_eq!(argv2[0..4], ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]);
+        assert_eq!(
+            argv2[0..4],
+            ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+        );
 
-        let (prog3, argv3) = wrap_command_for_platform(Path::new("/usr/bin/codex"), &["exec"], false);
+        let (prog3, argv3) =
+            wrap_command_for_platform(Path::new("/usr/bin/codex"), &["exec"], false);
         assert_eq!(prog3, "/usr/bin/codex");
         assert_eq!(argv3, vec!["exec"]);
     }
@@ -269,7 +283,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("specter-alias-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
-        let bin_name = if cfg!(windows) { "opencode-cli.exe" } else { "opencode-cli" };
+        let bin_name = if cfg!(windows) {
+            "opencode-cli.exe"
+        } else {
+            "opencode-cli"
+        };
         let fake = dir.join(bin_name);
         std::fs::write(&fake, b"").expect("write fake bin");
 

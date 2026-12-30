@@ -16,7 +16,8 @@ use crate::provenance::{
     sign_intoto_statement, verify_dsse_envelope,
 };
 
-pub const AGENT_DECISION_PREDICATE_TYPE: &str = "https://in-toto.io/attestation/agent-decision/v0.1";
+pub const AGENT_DECISION_PREDICATE_TYPE: &str =
+    "https://in-toto.io/attestation/agent-decision/v0.1";
 pub const TRANSPARENCY_BUNDLE_VERSION: &str = "0.1";
 
 #[derive(Debug, Clone)]

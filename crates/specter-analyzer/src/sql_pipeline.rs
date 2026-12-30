@@ -1,7 +1,9 @@
 //! 6-stage guided Database Migration Pipeline wrapper over `sql_planner`.
 //! Models Specter's `Overview -> Validate -> Discover -> Deploy & Migrate -> Report -> Complete`.
 
-use crate::sql_planner::{MigrationPlanOutput, SqlDialectKind, SqlPlannerError, plan_sql_migration};
+use crate::sql_planner::{
+    MigrationPlanOutput, SqlDialectKind, SqlPlannerError, plan_sql_migration,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,10 +34,20 @@ pub fn build_migration_pipeline_summary(
     mode: &str,
 ) -> Result<DbMigrationPipelineSummary, SqlPlannerError> {
     let plan = plan_sql_migration(sql, dialect)?;
-    let high_risks = plan.risks.iter().filter(|r| r.severity == "critical" || r.severity == "high").count();
-    let compat = (100.0 - (high_risks as f32 * 12.0) - (plan.risks.len() as f32 * 2.5)).clamp(15.0, 100.0);
+    let high_risks = plan
+        .risks
+        .iter()
+        .filter(|r| r.severity == "critical" || r.severity == "high")
+        .count();
+    let compat =
+        (100.0 - (high_risks as f32 * 12.0) - (plan.risks.len() as f32 * 2.5)).clamp(15.0, 100.0);
     let cols: usize = plan.schema.tables.iter().map(|t| t.columns.len()).sum();
-    let fks: usize = plan.schema.tables.iter().map(|t| t.foreign_keys.len()).sum();
+    let fks: usize = plan
+        .schema
+        .tables
+        .iter()
+        .map(|t| t.foreign_keys.len())
+        .sum();
 
     let stages = vec![
         MigrationStageStatus {
@@ -48,13 +60,22 @@ pub fn build_migration_pipeline_summary(
             stage: "validate".into(),
             label: "Validate".into(),
             status: if high_risks > 0 { "warn" } else { "pass" }.into(),
-            detail: format!("Parsed {} statements; {} risks flagged", plan.schema.statement_count, plan.risks.len()),
+            detail: format!(
+                "Parsed {} statements; {} risks flagged",
+                plan.schema.statement_count,
+                plan.risks.len()
+            ),
         },
         MigrationStageStatus {
             stage: "discover".into(),
             label: "Discover".into(),
             status: "pass".into(),
-            detail: format!("{} tables, {} columns, {} foreign keys", plan.schema.tables.len(), cols, fks),
+            detail: format!(
+                "{} tables, {} columns, {} foreign keys",
+                plan.schema.tables.len(),
+                cols,
+                fks
+            ),
         },
         MigrationStageStatus {
             stage: "deploy_migrate".into(),
@@ -78,7 +99,15 @@ pub fn build_migration_pipeline_summary(
 
     let markdown_report = format!(
         "# Database Migration Report\n\n- **Source:** {}\n- **Target:** PostgreSQL 17\n- **Mode:** {}\n- **Compatibility Score:** {:.1}%\n- **Objects:** {} tables, {} columns, {} foreign keys\n- **Risks:** {}\n\n## Generated DDL\n```sql\n{}\n```\n\n## Rollback DDL\n```sql\n{}\n```\n",
-        plan.source_dialect, mode, compat, plan.schema.tables.len(), cols, fks, plan.risks.len(), plan.generated_ddl, plan.rollback_ddl
+        plan.source_dialect,
+        mode,
+        compat,
+        plan.schema.tables.len(),
+        cols,
+        fks,
+        plan.risks.len(),
+        plan.generated_ddl,
+        plan.rollback_ddl
     );
 
     Ok(DbMigrationPipelineSummary {

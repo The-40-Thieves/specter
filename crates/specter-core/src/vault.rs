@@ -82,7 +82,9 @@ impl TenantVault {
 
     /// Open and authenticate an `enc:v1:...` envelope bound to `org_id`.
     pub fn open(&self, org_id: &str, envelope: &str) -> Result<String, VaultError> {
-        let body = envelope.strip_prefix(PREFIX).ok_or(VaultError::InvalidEnvelope)?;
+        let body = envelope
+            .strip_prefix(PREFIX)
+            .ok_or(VaultError::InvalidEnvelope)?;
         let mut parts = body.split(':');
         let nonce_hex = parts.next().ok_or(VaultError::InvalidEnvelope)?;
         let ct_hex = parts.next().ok_or(VaultError::InvalidEnvelope)?;
@@ -91,10 +93,14 @@ impl TenantVault {
             return Err(VaultError::InvalidEnvelope);
         }
         let nonce_vec = hex::decode(nonce_hex).map_err(|_| VaultError::InvalidEnvelope)?;
-        let nonce: [u8; NONCE_LEN] = nonce_vec.try_into().map_err(|_| VaultError::InvalidEnvelope)?;
+        let nonce: [u8; NONCE_LEN] = nonce_vec
+            .try_into()
+            .map_err(|_| VaultError::InvalidEnvelope)?;
         let ct = hex::decode(ct_hex).map_err(|_| VaultError::InvalidEnvelope)?;
         let provided_tag_vec = hex::decode(tag_hex).map_err(|_| VaultError::InvalidEnvelope)?;
-        let provided_tag: [u8; TAG_LEN] = provided_tag_vec.try_into().map_err(|_| VaultError::InvalidEnvelope)?;
+        let provided_tag: [u8; TAG_LEN] = provided_tag_vec
+            .try_into()
+            .map_err(|_| VaultError::InvalidEnvelope)?;
 
         let expected = compute_tag(&self.mac_key, org_id, &nonce, &ct);
         if !ct_eq(&expected, &provided_tag) {
@@ -122,7 +128,12 @@ fn xor_keystream(enc_key: &[u8; 32], nonce: &[u8; NONCE_LEN], input: &[u8]) -> V
     out
 }
 
-fn compute_tag(mac_key: &[u8; 32], org_id: &str, nonce: &[u8; NONCE_LEN], ct: &[u8]) -> [u8; TAG_LEN] {
+fn compute_tag(
+    mac_key: &[u8; 32],
+    org_id: &str,
+    nonce: &[u8; NONCE_LEN],
+    ct: &[u8],
+) -> [u8; TAG_LEN] {
     let mut h = Sha256::new();
     h.update(b"specter-mac-v1");
     h.update(mac_key);
@@ -154,9 +165,15 @@ mod tests {
         assert!(env.starts_with(PREFIX));
         assert!(!env.contains(secret));
         assert_eq!(vault.open("org-1", &env).unwrap(), secret);
-        assert_eq!(vault.open("org-2", &env), Err(VaultError::AuthenticationFailed));
+        assert_eq!(
+            vault.open("org-2", &env),
+            Err(VaultError::AuthenticationFailed)
+        );
         let other = TenantVault::from_master_bytes([9u8; 32]);
-        assert_eq!(other.open("org-1", &env), Err(VaultError::AuthenticationFailed));
+        assert_eq!(
+            other.open("org-1", &env),
+            Err(VaultError::AuthenticationFailed)
+        );
     }
 
     #[test]

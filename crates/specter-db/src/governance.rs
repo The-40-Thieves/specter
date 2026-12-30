@@ -3,7 +3,9 @@
 use crate::{DbError, SpecterDb};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use specter_core::{GateApproval, HitlChallenge, PolicyEvaluation, TenantContext, WebAuthnCredential};
+use specter_core::{
+    GateApproval, HitlChallenge, PolicyEvaluation, TenantContext, WebAuthnCredential,
+};
 use sqlx::Row;
 use uuid::Uuid;
 

@@ -45,7 +45,8 @@ use rmcp::{
 use serde_json::json;
 use specter_analyzer::{SqlDialectKind, plan_sql_migration};
 use specter_core::{
-    Ed25519Signer, Role, TenantContext, compile_app_context, domain::PERSONAL_ORG_ID,
+    Ed25519Signer, Role, TenantContext, compile_app_context,
+    domain::PERSONAL_ORG_ID,
     provenance::{DsseEnvelope, verify_dsse_envelope},
 };
 use specter_db::SpecterDb;
@@ -221,7 +222,9 @@ impl SpecterMcpServer {
         self.handle_open_skills_pane(p).await
     }
 
-    #[tool(description = "Read a SEP-2640 skill file (`skill://...`) and return its verified SHA-256 digest and size.")]
+    #[tool(
+        description = "Read a SEP-2640 skill file (`skill://...`) and return its verified SHA-256 digest and size."
+    )]
     async fn specter_read_skill(
         &self,
         Parameters(p): Parameters<ReadSkillParams>,
@@ -241,15 +244,17 @@ impl SpecterMcpServer {
         if p.async_task == Some(true) {
             Self::ensure_client_tasks_cap(&context)?;
             let srv = self.clone();
-            let created = self
-                .tasks
-                .spawn_tool_task("specter_scan_repo", async move { srv.handle_scan_repo(p).await });
+            let created = self.tasks.spawn_tool_task("specter_scan_repo", async move {
+                srv.handle_scan_repo(p).await
+            });
             return Ok(CallToolResponse::Task(created));
         }
         Ok(CallToolResponse::Complete(self.handle_scan_repo(p).await?))
     }
 
-    #[tool(description = "Evaluate a JSON spec or scan payload against embedded Regorus (OPA Rego v1) policy packs.")]
+    #[tool(
+        description = "Evaluate a JSON spec or scan payload against embedded Regorus (OPA Rego v1) policy packs."
+    )]
     async fn specter_policy_evaluate(
         &self,
         Parameters(p): Parameters<PolicyEvaluateParams>,
@@ -260,7 +265,9 @@ impl SpecterMcpServer {
         }
     }
 
-    #[tool(description = "Parse multi-dialect SQL DDL and generate a PostgreSQL 17 migration plan with risks and rollback DDL.")]
+    #[tool(
+        description = "Parse multi-dialect SQL DDL and generate a PostgreSQL 17 migration plan with risks and rollback DDL."
+    )]
     async fn specter_plan_db_migration(
         &self,
         Parameters(p): Parameters<PlanDbMigrationParams>,
@@ -291,7 +298,10 @@ impl SpecterMcpServer {
     }
 
     #[tool(description = "Create a new multi-tenant project inside Specter.")]
-    async fn specter_create_project(&self, Parameters(p): Parameters<CreateProjectParams>) -> String {
+    async fn specter_create_project(
+        &self,
+        Parameters(p): Parameters<CreateProjectParams>,
+    ) -> String {
         let db = match self.require_db() {
             Ok(d) => d,
             Err(e) => return json!({ "ok": false, "error": e }).to_string(),
@@ -312,8 +322,13 @@ impl SpecterMcpServer {
         }
     }
 
-    #[tool(description = "Generate a structured pipeline stage artifact with secret redaction and SHA-256 provenance logging.")]
-    async fn specter_generate_stage(&self, Parameters(p): Parameters<GenerateStageParams>) -> String {
+    #[tool(
+        description = "Generate a structured pipeline stage artifact with secret redaction and SHA-256 provenance logging."
+    )]
+    async fn specter_generate_stage(
+        &self,
+        Parameters(p): Parameters<GenerateStageParams>,
+    ) -> String {
         self.handle_generate_stage(p).await
     }
 
@@ -328,7 +343,9 @@ impl SpecterMcpServer {
         self.handle_approve_gate(p).await
     }
 
-    #[tool(description = "Compile and return the canonical SHA-256 App Context snapshot for a project.")]
+    #[tool(
+        description = "Compile and return the canonical SHA-256 App Context snapshot for a project."
+    )]
     async fn specter_get_app_context(&self, Parameters(p): Parameters<ProjectIdParams>) -> String {
         let db = match self.require_db() {
             Ok(d) => d,
@@ -351,7 +368,9 @@ impl SpecterMcpServer {
         }
     }
 
-    #[tool(description = "Link an approved story and coding-agent session to a Git commit/PR with an Ed25519 DSSE delivery attestation.")]
+    #[tool(
+        description = "Link an approved story and coding-agent session to a Git commit/PR with an Ed25519 DSSE delivery attestation."
+    )]
     async fn specter_record_commit_provenance(
         &self,
         Parameters(p): Parameters<RecordCommitProvenanceParams>,
@@ -359,27 +378,40 @@ impl SpecterMcpServer {
         self.handle_record_commit_provenance(p).await
     }
 
-    #[tool(description = "Sync GitHub repository metadata into Specter external_links (dry-run when GITHUB_TOKEN is unset).")]
+    #[tool(
+        description = "Sync GitHub repository metadata into Specter external_links (dry-run when GITHUB_TOKEN is unset)."
+    )]
     async fn specter_sync_github(&self, Parameters(p): Parameters<SyncGitHubParams>) -> String {
         self.handle_sync_github(p).await
     }
 
-    #[tool(description = "Push a Specter user story to Linear as an issue (dry-run when LINEAR_API_KEY is unset).")]
+    #[tool(
+        description = "Push a Specter user story to Linear as an issue (dry-run when LINEAR_API_KEY is unset)."
+    )]
     async fn specter_sync_linear(&self, Parameters(p): Parameters<SyncLinearParams>) -> String {
         self.handle_sync_linear(p).await
     }
 
-    #[tool(description = "Build Code Knowledge Graph with PageRank, blast radius, 6 Architecture Rules, clones, and git co-changes.")]
+    #[tool(
+        description = "Build Code Knowledge Graph with PageRank, blast radius, 6 Architecture Rules, clones, and git co-changes."
+    )]
     async fn specter_code_graph(&self, Parameters(p): Parameters<CodeGraphParams>) -> String {
         self.handle_code_graph(p).await
     }
 
-    #[tool(description = "Read-only scan of installed local engineering CLIs and AI agent MCP configs on this machine.")]
-    async fn specter_discover_local_tools(&self, Parameters(_p): Parameters<DiscoverToolsParams>) -> String {
+    #[tool(
+        description = "Read-only scan of installed local engineering CLIs and AI agent MCP configs on this machine."
+    )]
+    async fn specter_discover_local_tools(
+        &self,
+        Parameters(_p): Parameters<DiscoverToolsParams>,
+    ) -> String {
         self.handle_discover_tools().await
     }
 
-    #[tool(description = "Run installed local security scanners (trivy, gitleaks, osv-scanner, bandit, cargo-audit) and normalize findings (supports SEP-2663 async_task).")]
+    #[tool(
+        description = "Run installed local security scanners (trivy, gitleaks, osv-scanner, bandit, cargo-audit) and normalize findings (supports SEP-2663 async_task)."
+    )]
     async fn specter_run_security_tools(
         &self,
         Parameters(p): Parameters<RunSecurityToolsParams>,
@@ -388,10 +420,12 @@ impl SpecterMcpServer {
         if p.async_task == Some(true) {
             Self::ensure_client_tasks_cap(&context)?;
             let srv = self.clone();
-            let created = self.tasks.spawn_tool_task("specter_run_security_tools", async move {
-                let text = srv.handle_run_security_tools(p).await;
-                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
-            });
+            let created = self
+                .tasks
+                .spawn_tool_task("specter_run_security_tools", async move {
+                    let text = srv.handle_run_security_tools(p).await;
+                    Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+                });
             return Ok(CallToolResponse::Task(created));
         }
         let text = self.handle_run_security_tools(p).await;
@@ -400,7 +434,9 @@ impl SpecterMcpServer {
         ])))
     }
 
-    #[tool(description = "Run the 4-persona Review Board plus Design-Time Security Agent on a pipeline artifact JSON.")]
+    #[tool(
+        description = "Run the 4-persona Review Board plus Design-Time Security Agent on a pipeline artifact JSON."
+    )]
     async fn specter_review_board(&self, Parameters(p): Parameters<ReviewBoardParams>) -> String {
         self.handle_review_board(p).await
     }
@@ -415,7 +451,9 @@ impl SpecterMcpServer {
         self.handle_work_order(p).await
     }
 
-    #[tool(description = "Preview or execute a governed Work Order via claude, codex, grok, hermes, gemini, or mock coding agent (supports SEP-2663 async_task).")]
+    #[tool(
+        description = "Preview or execute a governed Work Order via claude, codex, grok, hermes, gemini, or mock coding agent (supports SEP-2663 async_task)."
+    )]
     async fn specter_run_coding_agent(
         &self,
         Parameters(p): Parameters<RunCodingAgentParams>,
@@ -424,10 +462,12 @@ impl SpecterMcpServer {
         if p.async_task == Some(true) {
             Self::ensure_client_tasks_cap(&context)?;
             let srv = self.clone();
-            let created = self.tasks.spawn_tool_task("specter_run_coding_agent", async move {
-                let text = srv.handle_run_coding_agent(p).await;
-                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
-            });
+            let created = self
+                .tasks
+                .spawn_tool_task("specter_run_coding_agent", async move {
+                    let text = srv.handle_run_coding_agent(p).await;
+                    Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+                });
             return Ok(CallToolResponse::Task(created));
         }
         let text = self.handle_run_coding_agent(p).await;
@@ -436,12 +476,16 @@ impl SpecterMcpServer {
         ])))
     }
 
-    #[tool(description = "List or register services in the Specter Services Hub / Cloud Blueprint catalog.")]
+    #[tool(
+        description = "List or register services in the Specter Services Hub / Cloud Blueprint catalog."
+    )]
     async fn specter_service_hub(&self, Parameters(p): Parameters<ServiceHubParams>) -> String {
         self.handle_service_hub(p).await
     }
 
-    #[tool(description = "List the 28 built-in modernization templates and 9 industry compliance frameworks.")]
+    #[tool(
+        description = "List the 28 built-in modernization templates and 9 industry compliance frameworks."
+    )]
     async fn specter_templates_and_frameworks(
         &self,
         Parameters(p): Parameters<TemplatesFrameworksParams>,
@@ -454,22 +498,33 @@ impl SpecterMcpServer {
         self.handle_roadmap(p).await
     }
 
-    #[tool(description = "Sync Jira issue, GitLab repository, or Slack notification (dry-run when provider token is unset).")]
-    async fn specter_sync_connector(&self, Parameters(p): Parameters<SyncConnectorParams>) -> String {
+    #[tool(
+        description = "Sync Jira issue, GitLab repository, or Slack notification (dry-run when provider token is unset)."
+    )]
+    async fn specter_sync_connector(
+        &self,
+        Parameters(p): Parameters<SyncConnectorParams>,
+    ) -> String {
         self.handle_sync_connector(p).await
     }
 
-    #[tool(description = "Build Tree-sitter symbol-level call graph with blast radius, dead symbols, and optional SCIP JSON ingestion.")]
+    #[tool(
+        description = "Build Tree-sitter symbol-level call graph with blast radius, dead symbols, and optional SCIP JSON ingestion."
+    )]
     async fn specter_symbol_graph(&self, Parameters(p): Parameters<SymbolGraphParams>) -> String {
         self.handle_symbol_graph(p).await
     }
 
-    #[tool(description = "Preview or execute a deterministic AST refactoring recipe (clippy, rustfmt, ruff, biome, eslint, gofmt, OpenRewrite).")]
+    #[tool(
+        description = "Preview or execute a deterministic AST refactoring recipe (clippy, rustfmt, ruff, biome, eslint, gofmt, OpenRewrite)."
+    )]
     async fn specter_run_recipe(&self, Parameters(p): Parameters<RunRecipeParams>) -> String {
         self.handle_run_recipe(p).await
     }
 
-    #[tool(description = "Sign an agent-decision/v0.1 in-toto v1 DSSE attestation and RFC 6962 TransparencyBundle.")]
+    #[tool(
+        description = "Sign an agent-decision/v0.1 in-toto v1 DSSE attestation and RFC 6962 TransparencyBundle."
+    )]
     async fn specter_attest_agent_decision(
         &self,
         Parameters(p): Parameters<AttestAgentDecisionParams>,

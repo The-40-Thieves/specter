@@ -33,25 +33,58 @@ pub struct ReviewBoardReport {
 #[must_use]
 pub fn run_review_board(stage: &str, artifact_json: &Value) -> ReviewBoardReport {
     let sec = evaluate_design_security(artifact_json);
-    let text = serde_json::to_string(artifact_json).unwrap_or_default().to_ascii_lowercase();
+    let text = serde_json::to_string(artifact_json)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
 
-    let has_options = artifact_json.get("options").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
-    let has_goals = artifact_json.get("goals").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
-    let has_stories = artifact_json.get("stories").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
-    let has_summary = artifact_json.get("summary").and_then(Value::as_str).is_some_and(|s| s.len() >= 16);
+    let has_options = artifact_json
+        .get("options")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    let has_goals = artifact_json
+        .get("goals")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    let has_stories = artifact_json
+        .get("stories")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    let has_summary = artifact_json
+        .get("summary")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.len() >= 16);
     let has_timeouts = text.contains("timeout") || text.contains("bounded");
     let has_audit = text.contains("audit") || text.contains("ledger");
 
-    let arch_score: f32 = (if has_options || has_summary { 76.0_f32 } else { 52.0_f32 }
-        + if text.contains("modular") || text.contains("rls") { 16.0_f32 } else { 0.0_f32 })
-        .min(100.0_f32);
-    let prod_score: f32 = (if has_goals || has_stories || has_summary { 80.0_f32 } else { 55.0_f32 }
-        + if text.contains("acceptance_criteria") || text.contains("personas") { 14.0_f32 } else { 0.0_f32 })
-        .min(100.0_f32);
+    let arch_score: f32 = (if has_options || has_summary {
+        76.0_f32
+    } else {
+        52.0_f32
+    } + if text.contains("modular") || text.contains("rls") {
+        16.0_f32
+    } else {
+        0.0_f32
+    })
+    .min(100.0_f32);
+    let prod_score: f32 = (if has_goals || has_stories || has_summary {
+        80.0_f32
+    } else {
+        55.0_f32
+    } + if text.contains("acceptance_criteria") || text.contains("personas")
+    {
+        14.0_f32
+    } else {
+        0.0_f32
+    })
+    .min(100.0_f32);
     let sre_score: f32 = (if has_timeouts { 45.0_f32 } else { 25.0_f32 }
         + if has_audit { 40.0_f32 } else { 20.0_f32 }
-        + if text.contains("rollback") || text.contains("retention") { 12.0_f32 } else { 5.0_f32 })
-        .min(100.0_f32);
+        + if text.contains("rollback") || text.contains("retention") {
+            12.0_f32
+        } else {
+            5.0_f32
+        })
+    .min(100.0_f32);
 
     let agentic_fail = sec.agentic_checks.iter().any(|c| c.status == "fail");
     let mut blockers = Vec::new();
@@ -62,7 +95,10 @@ pub fn run_review_board(stage: &str, artifact_json: &Value) -> ReviewBoardReport
         blockers.push("Potential secret material detected inside artifact payload.".into());
     }
     if sec.auth_coverage < 50.0 && (stage == "architecture" || stage == "prd_spec") {
-        blockers.push("Missing explicit authentication / tenant-isolation controls for privileged stage.".into());
+        blockers.push(
+            "Missing explicit authentication / tenant-isolation controls for privileged stage."
+                .into(),
+        );
     }
 
     let vote_for = |s: f32, force_block: bool| -> &'static str {
@@ -77,10 +113,15 @@ pub fn run_review_board(stage: &str, artifact_json: &Value) -> ReviewBoardReport
 
     let mut action_items = sec.remediations.clone();
     if !has_timeouts {
-        action_items.push("Specify explicit timeouts and bounded pagination for external calls and queries.".into());
+        action_items.push(
+            "Specify explicit timeouts and bounded pagination for external calls and queries."
+                .into(),
+        );
     }
     if stage == "architecture" && !has_options {
-        action_items.push("Document at least 2-3 architecture trade-off options before gate approval.".into());
+        action_items.push(
+            "Document at least 2-3 architecture trade-off options before gate approval.".into(),
+        );
     }
 
     let votes = vec![
@@ -89,15 +130,32 @@ pub fn run_review_board(stage: &str, artifact_json: &Value) -> ReviewBoardReport
             role: "architect".into(),
             vote: vote_for(arch_score, false).into(),
             score: arch_score,
-            rationale: if has_options { "Multi-option trade-offs and modular boundaries are defined." } else { "Clarify domain boundaries and architectural trade-offs." }.into(),
-            action_items: if arch_score < 78.0 { vec!["Add explicit domain boundaries and options comparison.".into()] } else { vec![] },
+            rationale: if has_options {
+                "Multi-option trade-offs and modular boundaries are defined."
+            } else {
+                "Clarify domain boundaries and architectural trade-offs."
+            }
+            .into(),
+            action_items: if arch_score < 78.0 {
+                vec!["Add explicit domain boundaries and options comparison.".into()]
+            } else {
+                vec![]
+            },
         },
         BoardMemberVote {
             persona: "Security & Compliance".into(),
             role: "security".into(),
-            vote: vote_for(sec.overall_score, agentic_fail || sec.secrets_handling < 50.0).into(),
+            vote: vote_for(
+                sec.overall_score,
+                agentic_fail || sec.secrets_handling < 50.0,
+            )
+            .into(),
             score: sec.overall_score,
-            rationale: format!("5-dimension security score {:.1}/100; {} agentic checks.", sec.overall_score, sec.agentic_checks.len()),
+            rationale: format!(
+                "5-dimension security score {:.1}/100; {} agentic checks.",
+                sec.overall_score,
+                sec.agentic_checks.len()
+            ),
             action_items: sec.remediations.clone(),
         },
         BoardMemberVote {
@@ -105,20 +163,39 @@ pub fn run_review_board(stage: &str, artifact_json: &Value) -> ReviewBoardReport
             role: "product_owner".into(),
             vote: vote_for(prod_score, false).into(),
             score: prod_score,
-            rationale: if has_stories || has_goals { "Clear goals and/or testable story criteria are present." } else { "Add measurable goals and acceptance criteria." }.into(),
-            action_items: if prod_score < 78.0 { vec!["Tighten measurable outcomes and user personas.".into()] } else { vec![] },
+            rationale: if has_stories || has_goals {
+                "Clear goals and/or testable story criteria are present."
+            } else {
+                "Add measurable goals and acceptance criteria."
+            }
+            .into(),
+            action_items: if prod_score < 78.0 {
+                vec!["Tighten measurable outcomes and user personas.".into()]
+            } else {
+                vec![]
+            },
         },
         BoardMemberVote {
             persona: "Platform / SRE".into(),
             role: "platform".into(),
             vote: vote_for(sre_score, false).into(),
             score: sre_score,
-            rationale: if has_audit && has_timeouts { "Resilience, timeouts, and audit observability addressed." } else { "Strengthen timeouts, rollback strategy, and audit retention." }.into(),
-            action_items: if sre_score < 78.0 { vec!["Document rollback, retention, and explicit timeout budgets.".into()] } else { vec![] },
+            rationale: if has_audit && has_timeouts {
+                "Resilience, timeouts, and audit observability addressed."
+            } else {
+                "Strengthen timeouts, rollback strategy, and audit retention."
+            }
+            .into(),
+            action_items: if sre_score < 78.0 {
+                vec!["Document rollback, retention, and explicit timeout budgets.".into()]
+            } else {
+                vec![]
+            },
         },
     ];
 
-    let consensus_score = ((arch_score + sec.overall_score + prod_score + sre_score) / 4.0 * 10.0).round() / 10.0;
+    let consensus_score =
+        ((arch_score + sec.overall_score + prod_score + sre_score) / 4.0 * 10.0).round() / 10.0;
     let verdict = if !blockers.is_empty() {
         "block"
     } else if consensus_score >= 78.0 {

@@ -6,7 +6,9 @@ pub mod extra_clients;
 pub mod sync;
 
 pub use catalog::{ConnectorCatalogItem, connector_catalog};
-pub use extra_clients::{GitLabClient, GitLabProjectSummary, JiraClient, JiraIssueCreated, SlackClient};
+pub use extra_clients::{
+    GitLabClient, GitLabProjectSummary, JiraClient, JiraIssueCreated, SlackClient,
+};
 pub use sync::{
     SyncOutcome, notify_slack_or_dry_run, sync_github_or_dry_run, sync_gitlab_or_dry_run,
     sync_jira_or_dry_run, sync_linear_or_dry_run,
@@ -105,11 +107,17 @@ impl GitHubClient {
     }
 
     pub fn from_env() -> Option<Self> {
-        let token = std::env::var("GITHUB_TOKEN").ok().filter(|s| !s.is_empty())?;
+        let token = std::env::var("GITHUB_TOKEN")
+            .ok()
+            .filter(|s| !s.is_empty())?;
         Self::new(token).ok()
     }
 
-    pub async fn get_repo(&self, owner: &str, repo: &str) -> Result<GitHubRepoSummary, ConnectorError> {
+    pub async fn get_repo(
+        &self,
+        owner: &str,
+        repo: &str,
+    ) -> Result<GitHubRepoSummary, ConnectorError> {
         let url = ensure_allowlisted(&format!("https://api.github.com/repos/{owner}/{repo}"))?;
         let resp = self
             .http
@@ -159,7 +167,9 @@ impl LinearClient {
     }
 
     pub fn from_env() -> Option<Self> {
-        let key = std::env::var("LINEAR_API_KEY").ok().filter(|s| !s.is_empty())?;
+        let key = std::env::var("LINEAR_API_KEY")
+            .ok()
+            .filter(|s| !s.is_empty())?;
         Self::new(key).ok()
     }
 
@@ -197,13 +207,13 @@ impl LinearClient {
                 body: body.to_string(),
             });
         }
-        let issue = body
-            .pointer("/data/issueCreate/issue")
-            .ok_or_else(|| ConnectorError::Upstream {
-                provider: "linear".into(),
-                status: status.as_u16(),
-                body: body.to_string(),
-            })?;
+        let issue =
+            body.pointer("/data/issueCreate/issue")
+                .ok_or_else(|| ConnectorError::Upstream {
+                    provider: "linear".into(),
+                    status: status.as_u16(),
+                    body: body.to_string(),
+                })?;
         serde_json::from_value(issue.clone()).map_err(|e| ConnectorError::Upstream {
             provider: "linear".into(),
             status: status.as_u16(),

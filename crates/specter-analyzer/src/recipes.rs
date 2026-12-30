@@ -67,7 +67,13 @@ pub fn builtin_refactoring_recipes() -> Vec<RefactoringRecipe> {
             "cargo",
             "Apply deterministic Clippy suggestions across the Cargo workspace.",
             &["clippy", "--workspace", "--all-targets"],
-            &["clippy", "--fix", "--allow-dirty", "--allow-staged", "--workspace"],
+            &[
+                "clippy",
+                "--fix",
+                "--allow-dirty",
+                "--allow-staged",
+                "--workspace",
+            ],
         ),
         make_recipe(
             "rust-fmt",
@@ -163,7 +169,10 @@ fn list_git_changed(repo: &Path) -> Vec<String> {
 #[must_use]
 pub fn run_refactoring_recipe(repo: &Path, recipe_id: &str, dry_run: bool) -> RecipeRunResult {
     let start = Instant::now();
-    let Some(recipe) = builtin_refactoring_recipes().into_iter().find(|r| r.id == recipe_id) else {
+    let Some(recipe) = builtin_refactoring_recipes()
+        .into_iter()
+        .find(|r| r.id == recipe_id)
+    else {
         return RecipeRunResult {
             recipe_id: recipe_id.into(),
             tool: String::new(),
@@ -177,7 +186,11 @@ pub fn run_refactoring_recipe(repo: &Path, recipe_id: &str, dry_run: bool) -> Re
         };
     };
 
-    let selected_args = if dry_run { &recipe.check_args } else { &recipe.apply_args };
+    let selected_args = if dry_run {
+        &recipe.check_args
+    } else {
+        &recipe.apply_args
+    };
     let mut command_preview = vec![recipe.tool.clone()];
     command_preview.extend(selected_args.iter().cloned());
 
@@ -213,7 +226,13 @@ pub fn run_refactoring_recipe(repo: &Path, recipe_id: &str, dry_run: bool) -> Re
     };
 
     let arg_refs: Vec<&str> = selected_args.iter().map(String::as_str).collect();
-    match run_command_with_timeout(&exe, &arg_refs, repo, &[], Duration::from_secs(RECIPE_TIMEOUT_SECS)) {
+    match run_command_with_timeout(
+        &exe,
+        &arg_refs,
+        repo,
+        &[],
+        Duration::from_secs(RECIPE_TIMEOUT_SECS),
+    ) {
         Ok(out) if out.timed_out => RecipeRunResult {
             recipe_id: recipe.id,
             tool: recipe.tool,

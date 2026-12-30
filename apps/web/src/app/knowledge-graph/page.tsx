@@ -16,7 +16,7 @@ type SymbolSummary = {
 
 export default function KnowledgeGraphPage() {
   const [projectId, setProjectId] = useState("");
-  const [repoPath, setRepoPath] = useState("E:/Projects/specter");
+  const [repoPath, setRepoPath] = useState(".");
   const [graph, setGraph] = useState<KnowledgeGraphReport | null>(null);
   const [symbols, setSymbols] = useState<SymbolSummary | null>(null);
   const [loading, setLoading] = useState(false);

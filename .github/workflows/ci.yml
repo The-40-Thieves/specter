@@ -56,6 +56,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm --workspace apps/mcp-apps run typecheck
       - run: npm run build:mcp-apps
       - run: npm run typecheck:web
       - run: npm run build:web

@@ -79,7 +79,10 @@ pub fn compute_batch_execution_layers(items: &[WorkOrderBatchNode]) -> Vec<Vec<S
     while !remaining.is_empty() {
         let ready: Vec<String> = remaining
             .iter()
-            .filter(|(_, deps)| deps.iter().all(|d| done.contains(d) || !remaining.contains_key(d)))
+            .filter(|(_, deps)| {
+                deps.iter()
+                    .all(|d| done.contains(d) || !remaining.contains_key(d))
+            })
             .map(|(k, _)| k.clone())
             .collect();
         if ready.is_empty() {
@@ -122,17 +125,46 @@ fn resolve_acp_command(runner: &str, override_cmd: Option<&str>) -> Option<(Stri
 
 fn build_argv(runner: &str, governed_prompt: &str) -> (&'static str, Vec<String>) {
     match runner.to_ascii_lowercase().as_str() {
-        "claude" => ("claude", vec!["-p".into(), governed_prompt.into(), "--output-format".into(), "json".into()]),
+        "claude" => (
+            "claude",
+            vec![
+                "-p".into(),
+                governed_prompt.into(),
+                "--output-format".into(),
+                "json".into(),
+            ],
+        ),
         "codex" => ("codex", vec!["exec".into(), governed_prompt.into()]),
-        "grok" => ("grok", vec!["--no-auto-update".into(), "-p".into(), governed_prompt.into(), "--output-format".into(), "json".into()]),
+        "grok" => (
+            "grok",
+            vec![
+                "--no-auto-update".into(),
+                "-p".into(),
+                governed_prompt.into(),
+                "--output-format".into(),
+                "json".into(),
+            ],
+        ),
         "hermes" => ("hermes", vec!["-z".into(), governed_prompt.into()]),
-        "gemini" => ("gemini", vec!["-p".into(), governed_prompt.into(), "--output-format".into(), "json".into()]),
+        "gemini" => (
+            "gemini",
+            vec![
+                "-p".into(),
+                governed_prompt.into(),
+                "--output-format".into(),
+                "json".into(),
+            ],
+        ),
         _ => ("mock", vec!["simulate".into(), governed_prompt.into()]),
     }
 }
 
 fn env_overrides_for(bin: &str) -> Vec<(&'static str, &'static str)> {
-    if bin == "codex" { vec![("TERM", "xterm-256color")] } else { Vec::new() }
+    if bin == "codex" {
+        vec![("TERM", "xterm-256color")]
+    } else {
+        Vec::new()
+    }
 }
 
 fn configured_timeout() -> Duration {
@@ -150,7 +182,10 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
     let start = Instant::now();
     let safe_story = req.story_code.trim().to_ascii_uppercase().replace(' ', "-");
     let branch_name = format!("specter/wo-{}", safe_story.to_ascii_lowercase());
-    let commit_template = format!("[{safe_story}] Implement governed work order via {}", req.runner);
+    let commit_template = format!(
+        "[{safe_story}] Implement governed work order via {}",
+        req.runner
+    );
 
     let shielded = veil_process(&req.prompt, VeilMode::Reversible);
     let governed_prompt = format!(
@@ -173,7 +208,11 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
 
     if req.dry_run || (!is_acp && bin == "mock") {
         return CodingAgentResult {
-            runner: if is_acp { format!("acp:{bin}") } else { bin.to_string() },
+            runner: if is_acp {
+                format!("acp:{bin}")
+            } else {
+                bin.to_string()
+            },
             story_code: safe_story,
             status: "dry_run".into(),
             branch_name,
@@ -220,8 +259,12 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
         None
     };
 
-    let cwd = wt_handle.as_ref().map_or(repo_root, |h| h.worktree_path.as_path());
-    let wt_path_str = wt_handle.as_ref().map(|h| h.worktree_path.display().to_string());
+    let cwd = wt_handle
+        .as_ref()
+        .map_or(repo_root, |h| h.worktree_path.as_path());
+    let wt_path_str = wt_handle
+        .as_ref()
+        .map(|h| h.worktree_path.display().to_string());
     let timeout = configured_timeout();
 
     let (mut status, stdout_excerpt, mut stderr_excerpt, acp_events_count) = if is_acp {
@@ -232,8 +275,18 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
             prompt: governed_prompt,
             timeout,
         }) {
-            Ok(out) if out.timed_out => ("timeout".to_string(), out.text_output, format!("ACP exceeded {}s timeout", timeout.as_secs()), out.events_count),
-            Ok(out) => (if out.success { "succeeded" } else { "failed" }.to_string(), out.text_output, out.stderr_excerpt, out.events_count),
+            Ok(out) if out.timed_out => (
+                "timeout".to_string(),
+                out.text_output,
+                format!("ACP exceeded {}s timeout", timeout.as_secs()),
+                out.events_count,
+            ),
+            Ok(out) => (
+                if out.success { "succeeded" } else { "failed" }.to_string(),
+                out.text_output,
+                out.stderr_excerpt,
+                out.events_count,
+            ),
             Err(e) => ("not_installed".to_string(), String::new(), e, 0),
         }
     } else if let Some(exe) = find_cli(bin) {
@@ -286,7 +339,12 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
 
     let (mut commit_sha, mut pr_url) = (None, None);
     if status == "succeeded" && (req.auto_commit || req.auto_pr) {
-        let (sha, pr, note) = commit_and_optional_pr(cwd, &safe_story, req.prompt.lines().next().unwrap_or("Update"), req.auto_pr);
+        let (sha, pr, note) = commit_and_optional_pr(
+            cwd,
+            &safe_story,
+            req.prompt.lines().next().unwrap_or("Update"),
+            req.auto_pr,
+        );
         commit_sha = sha;
         pr_url = pr;
         if !note.is_empty() && stderr_excerpt.is_empty() {
@@ -299,7 +357,11 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
     }
 
     CodingAgentResult {
-        runner: if is_acp { format!("acp:{bin}") } else { bin.to_string() },
+        runner: if is_acp {
+            format!("acp:{bin}")
+        } else {
+            bin.to_string()
+        },
         story_code: safe_story,
         status,
         branch_name,
@@ -323,9 +385,18 @@ mod tests {
     #[test]
     fn batch_layers_sort_dependencies_cleanly() {
         let layers = compute_batch_execution_layers(&[
-            WorkOrderBatchNode { code: "WO-003".into(), depends_on: vec!["WO-002".into()] },
-            WorkOrderBatchNode { code: "WO-001".into(), depends_on: vec![] },
-            WorkOrderBatchNode { code: "WO-002".into(), depends_on: vec!["WO-001".into()] },
+            WorkOrderBatchNode {
+                code: "WO-003".into(),
+                depends_on: vec!["WO-002".into()],
+            },
+            WorkOrderBatchNode {
+                code: "WO-001".into(),
+                depends_on: vec![],
+            },
+            WorkOrderBatchNode {
+                code: "WO-002".into(),
+                depends_on: vec!["WO-001".into()],
+            },
         ]);
         assert_eq!(layers.len(), 3);
         assert_eq!(layers[0], vec!["WO-001"]);
@@ -340,10 +411,30 @@ mod tests {
         assert_eq!(env_overrides_for("codex"), vec![("TERM", "xterm-256color")]);
         assert_eq!(build_argv("hermes", "ship it").1[0], "-z");
         assert_eq!(build_argv("grok", "ship it").1[0], "--no-auto-update");
-        assert_eq!(build_argv("gemini", "ship it"), ("gemini", vec!["-p".into(), "ship it".into(), "--output-format".into(), "json".into()]));
-        assert_eq!(resolve_acp_command("opencode-acp", None), Some(("opencode".into(), vec!["acp".into()])));
-        assert_eq!(resolve_acp_command("gemini-acp", None), Some(("gemini".into(), vec!["--acp".into()])));
-        assert_eq!(resolve_acp_command("acp:my-agent --stdio", None), Some(("my-agent".into(), vec!["--stdio".into()])));
+        assert_eq!(
+            build_argv("gemini", "ship it"),
+            (
+                "gemini",
+                vec![
+                    "-p".into(),
+                    "ship it".into(),
+                    "--output-format".into(),
+                    "json".into()
+                ]
+            )
+        );
+        assert_eq!(
+            resolve_acp_command("opencode-acp", None),
+            Some(("opencode".into(), vec!["acp".into()]))
+        );
+        assert_eq!(
+            resolve_acp_command("gemini-acp", None),
+            Some(("gemini".into(), vec!["--acp".into()]))
+        );
+        assert_eq!(
+            resolve_acp_command("acp:my-agent --stdio", None),
+            Some(("my-agent".into(), vec!["--stdio".into()]))
+        );
     }
 
     #[test]

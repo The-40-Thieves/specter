@@ -28,7 +28,10 @@ Prefer Specter MCP tools (`specter_scan_repo`, `specter_policy_evaluate`, `spect
 
 fn write_if_missing_or_force(path: &Path, content: &str, force: bool) -> Result<bool> {
     if path.exists() && !force {
-        println!("Skipped {} (already exists; pass --force to overwrite)", path.display());
+        println!(
+            "Skipped {} (already exists; pass --force to overwrite)",
+            path.display()
+        );
         return Ok(false);
     }
     if let Some(parent) = path.parent() {
@@ -57,10 +60,19 @@ pub fn cmd_integrate_init_repo(dir: &Path, force: bool) -> Result<()> {
     );
     let targets: [(&str, String); 6] = [
         ("AGENTS.md", CORE_INSTRUCTIONS.to_string()),
-        ("CLAUDE.md", format!("# Claude Code Instructions\n\n{CORE_INSTRUCTIONS}")),
-        ("GEMINI.md", format!("# Gemini CLI / Antigravity Instructions\n\n{CORE_INSTRUCTIONS}")),
+        (
+            "CLAUDE.md",
+            format!("# Claude Code Instructions\n\n{CORE_INSTRUCTIONS}"),
+        ),
+        (
+            "GEMINI.md",
+            format!("# Gemini CLI / Antigravity Instructions\n\n{CORE_INSTRUCTIONS}"),
+        ),
         (".cursor/rules/specter.mdc", cursor_mdc),
-        (".github/copilot-instructions.md", CORE_INSTRUCTIONS.to_string()),
+        (
+            ".github/copilot-instructions.md",
+            CORE_INSTRUCTIONS.to_string(),
+        ),
         (".windsurfrules", CORE_INSTRUCTIONS.to_string()),
     ];
     let mut written = 0usize;
@@ -69,7 +81,10 @@ pub fn cmd_integrate_init_repo(dir: &Path, force: bool) -> Result<()> {
             written += 1;
         }
     }
-    println!("Initialized {written}/6 repository instruction files in {}", dir.display());
+    println!(
+        "Initialized {written}/6 repository instruction files in {}",
+        dir.display()
+    );
     Ok(())
 }
 
@@ -160,7 +175,10 @@ exit 0\n"
         );
         install_git_hook(&post_commit_path, &post_commit, force)?;
     } else {
-        println!("No .git/hooks directory found under {}; skipped git hook install", dir.display());
+        println!(
+            "No .git/hooks directory found under {}; skipped git hook install",
+            dir.display()
+        );
     }
     Ok(())
 }
@@ -169,7 +187,10 @@ fn install_git_hook(path: &Path, content: &str, force: bool) -> Result<()> {
     if path.is_file() {
         let existing = std::fs::read_to_string(path).unwrap_or_default();
         if existing.contains("Specter ") && !force {
-            println!("Skipped {} (Specter hook already installed; pass --force to overwrite)", path.display());
+            println!(
+                "Skipped {} (Specter hook already installed; pass --force to overwrite)",
+                path.display()
+            );
             return Ok(());
         }
         backup_hook(path)?;
@@ -191,7 +212,8 @@ mod tests {
     use super::*;
 
     fn temp_workspace(label: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("specter-scaffold-{label}-{}", std::process::id()));
+        let p =
+            std::env::temp_dir().join(format!("specter-scaffold-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).expect("create temp workspace");
         p
@@ -211,7 +233,10 @@ mod tests {
             ".windsurfrules",
         ] {
             let bytes = std::fs::read(root.join(rel)).expect("file exists");
-            assert!(!bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "{rel} must be BOM-free");
+            assert!(
+                !bytes.starts_with(&[0xEF, 0xBB, 0xBF]),
+                "{rel} must be BOM-free"
+            );
         }
 
         let sentinel = b"custom user rules\n";
@@ -220,7 +245,11 @@ mod tests {
         assert_eq!(std::fs::read(root.join("AGENTS.md")).unwrap(), sentinel);
 
         cmd_integrate_init_repo(&root, true).expect("init-repo force succeeds");
-        assert!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap().contains("Specter"));
+        assert!(
+            std::fs::read_to_string(root.join("AGENTS.md"))
+                .unwrap()
+                .contains("Specter")
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -232,8 +261,13 @@ mod tests {
 
         cmd_integrate_hooks(&root, "http://127.0.0.1:8080", false).expect("hooks succeeds");
 
-        for name in ["claude-hooks.json", "gemini-hooks.json", "copilot-hooks.json"] {
-            let bytes = std::fs::read(root.join(".specter/hooks").join(name)).expect("hook json exists");
+        for name in [
+            "claude-hooks.json",
+            "gemini-hooks.json",
+            "copilot-hooks.json",
+        ] {
+            let bytes =
+                std::fs::read(root.join(".specter/hooks").join(name)).expect("hook json exists");
             assert!(!bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
             let parsed: serde_json::Value = serde_json::from_slice(&bytes).expect("valid json");
             assert!(parsed.is_object());

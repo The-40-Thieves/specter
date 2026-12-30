@@ -9,28 +9,42 @@ use uuid::Uuid;
 
 #[tokio::test]
 async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
-    let admin_url = std::env::var("DATABASE_ADMIN_URL")
-        .unwrap_or_else(|_| "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into());
-    let app_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into());
+    let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| {
+        "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into()
+    });
+    let app_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+        "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
+    });
 
-    let admin_db = SpecterDb::connect(&admin_url, 2)
-        .await
-        .expect("admin Postgres connect failed — ensure Docker Compose specter-postgres is running on 5439");
+    let admin_db = SpecterDb::connect(&admin_url, 2).await.expect(
+        "admin Postgres connect failed — ensure Docker Compose specter-postgres is running on 5439",
+    );
     admin_db.run_migrations().await.expect("migrations failed");
 
     let org_a = Uuid::now_v7();
     let org_b = Uuid::now_v7();
     admin_db
-        .ensure_org_admin(org_a, &format!("org-a-{}", org_a.simple()), "Org A", "enterprise")
+        .ensure_org_admin(
+            org_a,
+            &format!("org-a-{}", org_a.simple()),
+            "Org A",
+            "enterprise",
+        )
         .await
         .unwrap();
     admin_db
-        .ensure_org_admin(org_b, &format!("org-b-{}", org_b.simple()), "Org B", "enterprise")
+        .ensure_org_admin(
+            org_b,
+            &format!("org-b-{}", org_b.simple()),
+            "Org B",
+            "enterprise",
+        )
         .await
         .unwrap();
 
-    let app_db = SpecterDb::connect(&app_url, 4).await.expect("app role connect failed");
+    let app_db = SpecterDb::connect(&app_url, 4)
+        .await
+        .expect("app role connect failed");
     let ctx_a = TenantContext {
         org_id: org_a,
         actor_id: "alice".into(),
@@ -43,7 +57,14 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
     };
 
     let proj_a = app_db
-        .create_project(&ctx_a, "secret-alpha", "Secret Alpha", "Org A private", "new_build", None)
+        .create_project(
+            &ctx_a,
+            "secret-alpha",
+            "Secret Alpha",
+            "Org A private",
+            "new_build",
+            None,
+        )
         .await
         .unwrap();
 
@@ -59,10 +80,11 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
 
     // Direct UPDATE/DELETE on audit_ledger MUST be rejected by grant + trigger.
     let mut tx = app_db.begin_tenant_tx(&ctx_a).await.unwrap();
-    let update_res = sqlx::query("UPDATE audit_ledger SET event_type = 'tampered' WHERE project_id = $1")
-        .bind(proj_a.id)
-        .execute(&mut *tx)
-        .await;
+    let update_res =
+        sqlx::query("UPDATE audit_ledger SET event_type = 'tampered' WHERE project_id = $1")
+            .bind(proj_a.id)
+            .execute(&mut *tx)
+            .await;
     assert!(update_res.is_err(), "UPDATE on audit_ledger must fail");
     let _ = tx.rollback().await;
 
@@ -77,11 +99,29 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
 
     // Verify Milestone 2 enterprise tables enforce strict FORCE RLS isolation.
     let cred_a = app_db
-        .register_passkey(&ctx_a, &format!("cred-{}", Uuid::now_v7().simple()), &"aa".repeat(32), "ed25519", "Org A YubiKey")
+        .register_passkey(
+            &ctx_a,
+            &format!("cred-{}", Uuid::now_v7().simple()),
+            &"aa".repeat(32),
+            "ed25519",
+            "Org A YubiKey",
+        )
         .await
         .unwrap();
-    assert!(app_db.get_passkey_by_credential_id(&ctx_b, &cred_a.credential_id).await.is_err());
-    assert!(app_db.list_passkeys(&ctx_b).await.unwrap().iter().all(|c| c.id != cred_a.id));
+    assert!(
+        app_db
+            .get_passkey_by_credential_id(&ctx_b, &cred_a.credential_id)
+            .await
+            .is_err()
+    );
+    assert!(
+        app_db
+            .list_passkeys(&ctx_b)
+            .await
+            .unwrap()
+            .iter()
+            .all(|c| c.id != cred_a.id)
+    );
 
     let cp_a = app_db
         .record_commit_provenance(
@@ -99,8 +139,21 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
         )
         .await
         .unwrap();
-    assert!(app_db.list_commit_provenance(&ctx_b, proj_a.id).await.unwrap().is_empty());
-    assert_eq!(app_db.list_commit_provenance(&ctx_a, proj_a.id).await.unwrap()[0].id, cp_a.id);
+    assert!(
+        app_db
+            .list_commit_provenance(&ctx_b, proj_a.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        app_db
+            .list_commit_provenance(&ctx_a, proj_a.id)
+            .await
+            .unwrap()[0]
+            .id,
+        cp_a.id
+    );
 
     // Verify 0003 enterprise tables enforce RLS isolation + append-only SpecterVeil log.
     let wo_a = app_db
@@ -121,8 +174,17 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
         )
         .await
         .unwrap();
-    assert!(app_db.list_work_orders(&ctx_b, proj_a.id).await.unwrap().is_empty());
-    assert_eq!(app_db.list_work_orders(&ctx_a, proj_a.id).await.unwrap()[0].id, wo_a.id);
+    assert!(
+        app_db
+            .list_work_orders(&ctx_b, proj_a.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        app_db.list_work_orders(&ctx_a, proj_a.id).await.unwrap()[0].id,
+        wo_a.id
+    );
 
     let svc_a = app_db
         .create_service(
@@ -141,7 +203,14 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
         )
         .await
         .unwrap();
-    assert!(app_db.list_services(&ctx_b).await.unwrap().iter().all(|s| s.id != svc_a.id));
+    assert!(
+        app_db
+            .list_services(&ctx_b)
+            .await
+            .unwrap()
+            .iter()
+            .all(|s| s.id != svc_a.id)
+    );
 
     let kb_a = app_db
         .create_kb_document(
@@ -159,7 +228,14 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
         )
         .await
         .unwrap();
-    assert!(app_db.list_kb_documents(&ctx_b).await.unwrap().iter().all(|d| d.id != kb_a.id));
+    assert!(
+        app_db
+            .list_kb_documents(&ctx_b)
+            .await
+            .unwrap()
+            .iter()
+            .all(|d| d.id != kb_a.id)
+    );
 
     let ds_log = app_db
         .append_veil_log(
@@ -172,7 +248,14 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
         )
         .await
         .unwrap();
-    assert!(app_db.list_veil_logs(&ctx_b, 20).await.unwrap().iter().all(|l| l.id != ds_log.id));
+    assert!(
+        app_db
+            .list_veil_logs(&ctx_b, 20)
+            .await
+            .unwrap()
+            .iter()
+            .all(|l| l.id != ds_log.id)
+    );
     let mut tx2 = app_db.begin_tenant_tx(&ctx_a).await.unwrap();
     let ds_mut = sqlx::query("DELETE FROM veil_audit_log WHERE id = $1")
         .bind(ds_log.id)

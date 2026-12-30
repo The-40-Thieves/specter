@@ -55,7 +55,16 @@ struct RawSymbol {
 fn is_entry_name(name: &str, file: &str) -> bool {
     matches!(
         name,
-        "main" | "new" | "default" | "from" | "fmt" | "build" | "run" | "render" | "Page" | "Layout"
+        "main"
+            | "new"
+            | "default"
+            | "from"
+            | "fmt"
+            | "build"
+            | "run"
+            | "render"
+            | "Page"
+            | "Layout"
     ) || name.starts_with("test_")
         || name.starts_with("handle_")
         || name.starts_with("cmd_")
@@ -104,7 +113,11 @@ fn extract_symbols(node: Node<'_>, src: &[u8], rel: &str, out: &mut Vec<RawSymbo
     if let Some(kind_label) = sym_kind
         && let Some(name_node) = node.child_by_field_name("name")
     {
-        let name = name_node.utf8_text(src).unwrap_or_default().trim().to_string();
+        let name = name_node
+            .utf8_text(src)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if !name.is_empty() {
             let line = node.start_position().row + 1;
             let mut calls = Vec::new();
@@ -130,7 +143,10 @@ fn extract_symbols(node: Node<'_>, src: &[u8], rel: &str, out: &mut Vec<RawSymbo
 
 /// Optional SCIP JSON index ingestion (`index.scip.json` or `.specter/scip.json`).
 fn ingest_scip_json(root: &Path) -> (bool, Vec<RawSymbol>, Vec<SymbolEdge>) {
-    let candidates = [root.join("index.scip.json"), root.join(".specter/scip.json")];
+    let candidates = [
+        root.join("index.scip.json"),
+        root.join(".specter/scip.json"),
+    ];
     let Some(path) = candidates.into_iter().find(|p| p.is_file()) else {
         return (false, Vec::new(), Vec::new());
     };
@@ -144,14 +160,20 @@ fn ingest_scip_json(root: &Path) -> (bool, Vec<RawSymbol>, Vec<SymbolEdge>) {
     let mut edges = Vec::new();
     if let Some(docs) = doc.get("documents").and_then(Value::as_array) {
         for d in docs {
-            let rel = d.get("relative_path").and_then(Value::as_str).unwrap_or("scip");
+            let rel = d
+                .get("relative_path")
+                .and_then(Value::as_str)
+                .unwrap_or("scip");
             if let Some(symbols) = d.get("symbols").and_then(Value::as_array) {
                 for s in symbols.iter().take(200) {
                     let sym_id = s.get("symbol").and_then(Value::as_str).unwrap_or("");
                     if sym_id.is_empty() {
                         continue;
                     }
-                    let short = sym_id.rsplit(['/', '#', '.']).find(|p| !p.is_empty()).unwrap_or(sym_id);
+                    let short = sym_id
+                        .rsplit(['/', '#', '.'])
+                        .find(|p| !p.is_empty())
+                        .unwrap_or(sym_id);
                     syms.push(RawSymbol {
                         id: sym_id.to_string(),
                         name: short.to_string(),
@@ -221,7 +243,10 @@ pub fn analyze_symbol_graph(root: &Path) -> SymbolGraphReport {
     let mut all_ids: HashSet<String> = HashSet::new();
     for s in &raw_syms {
         if all_ids.insert(s.id.clone()) {
-            name_to_ids.entry(s.name.clone()).or_default().push(s.id.clone());
+            name_to_ids
+                .entry(s.name.clone())
+                .or_default()
+                .push(s.id.clone());
         }
     }
 
@@ -272,12 +297,20 @@ pub fn analyze_symbol_graph(root: &Path) -> SymbolGraphReport {
     let dead_symbols: Vec<SymbolNode> = nodes
         .iter()
         .zip(raw_syms.iter())
-        .filter(|(n, r)| n.callers == 0 && !r.is_entry_or_test && matches!(r.kind.as_str(), "function" | "method"))
+        .filter(|(n, r)| {
+            n.callers == 0
+                && !r.is_entry_or_test
+                && matches!(r.kind.as_str(), "function" | "method")
+        })
         .map(|(n, _)| n.clone())
         .take(40)
         .collect();
 
-    nodes.sort_by(|a, b| b.blast_radius.cmp(&a.blast_radius).then_with(|| b.callers.cmp(&a.callers)));
+    nodes.sort_by(|a, b| {
+        b.blast_radius
+            .cmp(&a.blast_radius)
+            .then_with(|| b.callers.cmp(&a.callers))
+    });
     let symbol_count = nodes.len();
     let edge_count = edges.len();
     nodes.truncate(50);
@@ -323,8 +356,16 @@ mod tests {
         assert!(rep.scip_imported);
         assert_eq!(rep.scip_symbols, 1);
 
-        let leaf = rep.top_symbols.iter().find(|s| s.name == "leaf_helper").unwrap();
-        assert!(leaf.blast_radius >= 2, "expected leaf_helper blast >= 2, got {}", leaf.blast_radius);
+        let leaf = rep
+            .top_symbols
+            .iter()
+            .find(|s| s.name == "leaf_helper")
+            .unwrap();
+        assert!(
+            leaf.blast_radius >= 2,
+            "expected leaf_helper blast >= 2, got {}",
+            leaf.blast_radius
+        );
         assert!(rep.dead_symbols.iter().any(|s| s.name == "unused_fn"));
     }
 }

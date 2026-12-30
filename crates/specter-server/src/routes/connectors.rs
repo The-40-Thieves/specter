@@ -43,7 +43,12 @@ pub(crate) async fn upsert_connector(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_admin(&ctx)?;
-    let sealed_ref: Option<String> = match req.secret_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let sealed_ref: Option<String> = match req
+        .secret_ref
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw)
             if raw.starts_with("enc:v1:")
                 || raw.starts_with("env:")
@@ -107,7 +112,15 @@ pub(crate) async fn sync_github(
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let link = state
         .db
-        .record_external_link(&ctx, project_id, None, &out.provider, &out.external_id, &out.external_url, &out.status)
+        .record_external_link(
+            &ctx,
+            project_id,
+            None,
+            &out.provider,
+            &out.external_id,
+            &out.external_url,
+            &out.status,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "link": link })))
@@ -129,12 +142,24 @@ pub(crate) async fn sync_linear(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let out = sync_linear_or_dry_run(&req.team_id, &req.title, req.description.as_deref().unwrap_or(""))
-        .await
-        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let out = sync_linear_or_dry_run(
+        &req.team_id,
+        &req.title,
+        req.description.as_deref().unwrap_or(""),
+    )
+    .await
+    .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let link = state
         .db
-        .record_external_link(&ctx, project_id, req.artifact_id, &out.provider, &out.external_id, &out.external_url, &out.status)
+        .record_external_link(
+            &ctx,
+            project_id,
+            req.artifact_id,
+            &out.provider,
+            &out.external_id,
+            &out.external_url,
+            &out.status,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "link": link })))
@@ -156,12 +181,24 @@ pub(crate) async fn sync_jira(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let out = sync_jira_or_dry_run(&req.project_key, &req.summary, req.description.as_deref().unwrap_or(""))
-        .await
-        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let out = sync_jira_or_dry_run(
+        &req.project_key,
+        &req.summary,
+        req.description.as_deref().unwrap_or(""),
+    )
+    .await
+    .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let link = state
         .db
-        .record_external_link(&ctx, project_id, req.artifact_id, &out.provider, &out.external_id, &out.external_url, &out.status)
+        .record_external_link(
+            &ctx,
+            project_id,
+            req.artifact_id,
+            &out.provider,
+            &out.external_id,
+            &out.external_url,
+            &out.status,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "link": link })))
@@ -185,7 +222,15 @@ pub(crate) async fn sync_gitlab(
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let link = state
         .db
-        .record_external_link(&ctx, project_id, None, &out.provider, &out.external_id, &out.external_url, &out.status)
+        .record_external_link(
+            &ctx,
+            project_id,
+            None,
+            &out.provider,
+            &out.external_id,
+            &out.external_url,
+            &out.status,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "link": link })))
@@ -210,7 +255,15 @@ pub(crate) async fn notify_slack(
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let link = state
         .db
-        .record_external_link(&ctx, project_id, None, &out.provider, &out.external_id, &out.external_url, &out.status)
+        .record_external_link(
+            &ctx,
+            project_id,
+            None,
+            &out.provider,
+            &out.external_id,
+            &out.external_url,
+            &out.status,
+        )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "link": link })))

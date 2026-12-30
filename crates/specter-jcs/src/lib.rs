@@ -57,8 +57,14 @@ mod tests {
     fn key_order_does_not_change_digest() {
         let a = json!({"b": 1, "a": {"z": true, "m": [3, 2, 1]}});
         let b = json!({"a": {"m": [3, 2, 1], "z": true}, "b": 1});
-        assert_eq!(canonicalize_serde(&a).unwrap(), canonicalize_serde(&b).unwrap());
-        assert_eq!(canonical_sha256_hex(&a).unwrap(), canonical_sha256_hex(&b).unwrap());
+        assert_eq!(
+            canonicalize_serde(&a).unwrap(),
+            canonicalize_serde(&b).unwrap()
+        );
+        assert_eq!(
+            canonical_sha256_hex(&a).unwrap(),
+            canonical_sha256_hex(&b).unwrap()
+        );
     }
 
     #[test]

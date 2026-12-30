@@ -91,7 +91,10 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
     let mut stem_to_paths: HashMap<String, Vec<String>> = HashMap::new();
     for path in files.keys() {
         if let Some(stem) = Path::new(path).file_stem().and_then(|s| s.to_str()) {
-            stem_to_paths.entry(stem.to_string()).or_default().push(path.clone());
+            stem_to_paths
+                .entry(stem.to_string())
+                .or_default()
+                .push(path.clone());
         }
     }
 
@@ -104,9 +107,16 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
         adj.entry(path.clone()).or_default();
         rev.entry(path.clone()).or_default();
         for cap in import_regex().captures_iter(content) {
-            let token = cap.get(1).or_else(|| cap.get(2)).or_else(|| cap.get(3)).or_else(|| cap.get(4));
+            let token = cap
+                .get(1)
+                .or_else(|| cap.get(2))
+                .or_else(|| cap.get(3))
+                .or_else(|| cap.get(4));
             if let Some(m) = token {
-                let stem = Path::new(m.as_str()).file_stem().and_then(|s| s.to_str()).unwrap_or(m.as_str());
+                let stem = Path::new(m.as_str())
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(m.as_str());
                 if let Some(targets) = stem_to_paths.get(stem) {
                     for tgt in targets {
                         if tgt != path && adj.entry(path.clone()).or_default().insert(tgt.clone()) {
@@ -147,7 +157,12 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
             GraphNode {
                 id: path.clone(),
                 label,
-                kind: if path.contains("routes/") { "endpoint" } else { "file" }.into(),
+                kind: if path.contains("routes/") {
+                    "endpoint"
+                } else {
+                    "file"
+                }
+                .into(),
                 loc: content.lines().count(),
                 pagerank: ((*pagerank.get(path).unwrap_or(&0.0) * 10000.0).round()) / 10000.0,
                 blast_radius: *blast.get(path).unwrap_or(&0),
@@ -155,13 +170,24 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
             }
         })
         .collect();
-    nodes.sort_by(|a, b| b.pagerank.partial_cmp(&a.pagerank).unwrap_or(std::cmp::Ordering::Equal));
+    nodes.sort_by(|a, b| {
+        b.pagerank
+            .partial_cmp(&a.pagerank)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
-    let god_classes: Vec<String> = nodes.iter().filter(|n| n.degree >= 20).map(|n| format!("{} (deg {})", n.id, n.degree)).take(5).collect();
+    let god_classes: Vec<String> = nodes
+        .iter()
+        .filter(|n| n.degree >= 20)
+        .map(|n| format!("{} (deg {})", n.id, n.degree))
+        .take(5)
+        .collect();
     let cycles = detect_cycles(&adj);
     let layer_violations: Vec<String> = edges
         .iter()
-        .filter(|e| e.from.contains("core") && (e.to.contains("server") || e.to.contains("apps/web")))
+        .filter(|e| {
+            e.from.contains("core") && (e.to.contains("server") || e.to.contains("apps/web"))
+        })
         .map(|e| format!("{} -> {}", e.from, e.to))
         .take(5)
         .collect();
@@ -187,18 +213,50 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
     let rule = |id: &str, name: &str, list: Vec<String>, severe: bool| ArchitectureRuleResult {
         rule_id: id.into(),
         name: name.into(),
-        status: if list.is_empty() { "pass" } else if severe { "fail" } else { "warn" }.into(),
+        status: if list.is_empty() {
+            "pass"
+        } else if severe {
+            "fail"
+        } else {
+            "warn"
+        }
+        .into(),
         count: list.len(),
         examples: list,
     };
 
     let architecture_rules = vec![
-        rule("ARCH-GOD-CLASS", "God Modules (>=20 links)", god_classes, false),
+        rule(
+            "ARCH-GOD-CLASS",
+            "God Modules (>=20 links)",
+            god_classes,
+            false,
+        ),
         rule("ARCH-CIRCULAR-DEP", "Circular Dependencies", cycles, true),
-        rule("ARCH-LAYER-BOUNDARY", "Layer Boundary Integrity", layer_violations, true),
-        rule("ARCH-ORPHAN-ENDPOINT", "Orphan API Endpoints (untested)", orphan_endpoints, false),
-        rule("ARCH-CROSS-DOMAIN", "Excessive Cross-Domain Fan-Out (>8)", cross_domain, false),
-        rule("ARCH-SPOF", "Single Points of Failure (>=20 dependents)", spof, false),
+        rule(
+            "ARCH-LAYER-BOUNDARY",
+            "Layer Boundary Integrity",
+            layer_violations,
+            true,
+        ),
+        rule(
+            "ARCH-ORPHAN-ENDPOINT",
+            "Orphan API Endpoints (untested)",
+            orphan_endpoints,
+            false,
+        ),
+        rule(
+            "ARCH-CROSS-DOMAIN",
+            "Excessive Cross-Domain Fan-Out (>8)",
+            cross_domain,
+            false,
+        ),
+        rule(
+            "ARCH-SPOF",
+            "Single Points of Failure (>=20 dependents)",
+            spof,
+            false,
+        ),
     ];
 
     edges.truncate(200);
@@ -224,7 +282,10 @@ fn compute_pagerank(adj: &BTreeMap<String, BTreeSet<String>>) -> HashMap<String,
     let mut pr: HashMap<String, f32> = adj.keys().map(|k| (k.clone(), init)).collect();
     let damping = 0.85f32;
     for _ in 0..20 {
-        let mut next: HashMap<String, f32> = adj.keys().map(|k| (k.clone(), (1.0 - damping) / n as f32)).collect();
+        let mut next: HashMap<String, f32> = adj
+            .keys()
+            .map(|k| (k.clone(), (1.0 - damping) / n as f32))
+            .collect();
         for (node, outs) in adj {
             let share = *pr.get(node).unwrap_or(&0.0);
             if outs.is_empty() {
@@ -372,7 +433,9 @@ fn detect_git_co_changes(repo: &Path) -> Vec<GraphEdge> {
         commit_files.dedup();
         for i in 0..commit_files.len() {
             for j in (i + 1)..commit_files.len() {
-                *pairs.entry((commit_files[i].clone(), commit_files[j].clone())).or_default() += 1;
+                *pairs
+                    .entry((commit_files[i].clone(), commit_files[j].clone()))
+                    .or_default() += 1;
             }
         }
     }
@@ -386,7 +449,11 @@ fn detect_git_co_changes(repo: &Path) -> Vec<GraphEdge> {
             weight: c as f32,
         })
         .collect();
-    out.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
+    out.sort_by(|a, b| {
+        b.weight
+            .partial_cmp(&a.weight)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     out.truncate(15);
     out
 }

@@ -184,5 +184,8 @@ pub(crate) async fn record_commit_provenance(
         )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok((StatusCode::CREATED, Json(json!({ "record": rec, "signature_hex": sig_hex }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "record": rec, "signature_hex": sig_hex })),
+    ))
 }

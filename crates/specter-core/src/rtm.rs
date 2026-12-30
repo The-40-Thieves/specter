@@ -38,7 +38,10 @@ pub fn would_create_cycle(edges: &[(Uuid, Uuid)], source: Uuid, target: Uuid) ->
 /// Link direction convention: `(source = upstream, target = downstream)` or `derives_from`
 /// callers pass normalized `(upstream, downstream)` pairs.
 #[must_use]
-pub fn compute_stale_downstream(changed: Uuid, upstream_to_downstream: &[(Uuid, Uuid)]) -> Vec<Uuid> {
+pub fn compute_stale_downstream(
+    changed: Uuid,
+    upstream_to_downstream: &[(Uuid, Uuid)],
+) -> Vec<Uuid> {
     let mut adj: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for &(up, down) in upstream_to_downstream {
         adj.entry(up).or_default().push(down);

@@ -5,9 +5,9 @@
 
 pub mod acp_runner;
 pub mod coding_agent;
+mod mock;
 pub mod review_board;
 pub mod worktree;
-mod mock;
 
 pub use acp_runner::{AcpRunConfig, AcpRunOutput, build_acp_request_frames, run_acp_session};
 pub use coding_agent::{
@@ -109,13 +109,15 @@ impl LlmConfig {
             return match provider {
                 LlmProviderKind::Gemini => Self {
                     provider,
-                    model: std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.5-flash-lite".into()),
+                    model: std::env::var("GEMINI_MODEL")
+                        .unwrap_or_else(|_| "gemini-3.5-flash-lite".into()),
                     api_key: std::env::var("GEMINI_API_KEY").ok(),
                     base_url: None,
                 },
                 LlmProviderKind::Anthropic => Self {
                     provider,
-                    model: std::env::var("ANTHROPIC_MODEL").unwrap_or_else(|_| "claude-sonnet-4-20250514".into()),
+                    model: std::env::var("ANTHROPIC_MODEL")
+                        .unwrap_or_else(|_| "claude-sonnet-4-20250514".into()),
                     api_key: std::env::var("ANTHROPIC_API_KEY").ok(),
                     base_url: None,
                 },
@@ -139,13 +141,15 @@ impl LlmConfig {
                 },
                 LlmProviderKind::Moonshot => Self {
                     provider,
-                    model: std::env::var("MOONSHOT_MODEL").unwrap_or_else(|_| "moonshot-v1-128k".into()),
+                    model: std::env::var("MOONSHOT_MODEL")
+                        .unwrap_or_else(|_| "moonshot-v1-128k".into()),
                     api_key: std::env::var("MOONSHOT_API_KEY").ok(),
                     base_url: Some("https://api.moonshot.ai/v1".into()),
                 },
                 LlmProviderKind::OpenAiCompatible => Self {
                     provider,
-                    model: std::env::var("OPENAI_COMPAT_MODEL").unwrap_or_else(|_| "qwen2.5-coder:14b".into()),
+                    model: std::env::var("OPENAI_COMPAT_MODEL")
+                        .unwrap_or_else(|_| "qwen2.5-coder:14b".into()),
                     api_key: std::env::var("OPENAI_COMPAT_API_KEY").ok(),
                     base_url: std::env::var("OPENAI_COMPAT_BASE_URL").ok(),
                 },
@@ -153,10 +157,25 @@ impl LlmConfig {
             };
         }
         for (env_key, provider, model, base) in [
-            ("GEMINI_API_KEY", LlmProviderKind::Gemini, "gemini-3.5-flash-lite", None),
-            ("ANTHROPIC_API_KEY", LlmProviderKind::Anthropic, "claude-sonnet-4-20250514", None),
+            (
+                "GEMINI_API_KEY",
+                LlmProviderKind::Gemini,
+                "gemini-3.5-flash-lite",
+                None,
+            ),
+            (
+                "ANTHROPIC_API_KEY",
+                LlmProviderKind::Anthropic,
+                "claude-sonnet-4-20250514",
+                None,
+            ),
             ("OPENAI_API_KEY", LlmProviderKind::OpenAi, "gpt-4.1", None),
-            ("XAI_API_KEY", LlmProviderKind::Grok, "grok-4", Some("https://api.x.ai/v1")),
+            (
+                "XAI_API_KEY",
+                LlmProviderKind::Grok,
+                "grok-4",
+                Some("https://api.x.ai/v1"),
+            ),
         ] {
             if let Some(key) = std::env::var(env_key).ok().filter(|k| !k.is_empty()) {
                 return Self {
@@ -239,12 +258,20 @@ impl LlmRouter {
                 (t, j, m, (composed_prompt.len() as i32) / 4, out_len)
             }
             LlmProviderKind::Gemini => {
-                let key = self.config.api_key.as_deref().ok_or_else(|| LlmError::Config("GEMINI_API_KEY is missing".into()))?;
+                let key = self
+                    .config
+                    .api_key
+                    .as_deref()
+                    .ok_or_else(|| LlmError::Config("GEMINI_API_KEY is missing".into()))?;
                 let text = self.call_gemini(key, &composed_prompt).await?;
                 wrap_live_output(project_name, stage, &safe_prompt, text)
             }
             LlmProviderKind::Anthropic => {
-                let key = self.config.api_key.as_deref().ok_or_else(|| LlmError::Config("ANTHROPIC_API_KEY is missing".into()))?;
+                let key = self
+                    .config
+                    .api_key
+                    .as_deref()
+                    .ok_or_else(|| LlmError::Config("ANTHROPIC_API_KEY is missing".into()))?;
                 let text = self.call_anthropic(key, &composed_prompt).await?;
                 wrap_live_output(project_name, stage, &safe_prompt, text)
             }
@@ -253,8 +280,14 @@ impl LlmRouter {
             | LlmProviderKind::Qwen
             | LlmProviderKind::Moonshot
             | LlmProviderKind::OpenAiCompatible => {
-                let base = self.config.base_url.as_deref().unwrap_or("https://api.openai.com/v1");
-                let text = self.call_openai_compat(base, self.config.api_key.as_deref(), &composed_prompt).await?;
+                let base = self
+                    .config
+                    .base_url
+                    .as_deref()
+                    .unwrap_or("https://api.openai.com/v1");
+                let text = self
+                    .call_openai_compat(base, self.config.api_key.as_deref(), &composed_prompt)
+                    .await?;
                 wrap_live_output(project_name, stage, &safe_prompt, text)
             }
         };
@@ -284,30 +317,52 @@ impl LlmRouter {
         user_prompt: &str,
         upstream_context: &str,
     ) -> Result<GeneratedStageOutput, LlmError> {
-        if let Ok(out) = self.generate_stage(project_name, stage, user_prompt, upstream_context).await {
+        if let Ok(out) = self
+            .generate_stage(project_name, stage, user_prompt, upstream_context)
+            .await
+        {
             return Ok(out);
         }
         for cfg in fallbacks {
             if let Ok(router) = Self::new(cfg.clone())
-                && let Ok(out) = router.generate_stage(project_name, stage, user_prompt, upstream_context).await
+                && let Ok(out) = router
+                    .generate_stage(project_name, stage, user_prompt, upstream_context)
+                    .await
             {
                 return Ok(out);
             }
         }
         let mock_router = Self::new(LlmConfig::mock())?;
-        mock_router.generate_stage(project_name, stage, user_prompt, upstream_context).await
+        mock_router
+            .generate_stage(project_name, stage, user_prompt, upstream_context)
+            .await
     }
 
     async fn call_gemini(&self, api_key: &str, prompt: &str) -> Result<String, LlmError> {
-        let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent", self.config.model);
-        let resp = self.http.post(&url).header("x-goog-api-key", api_key)
-            .json(&json!({ "contents": [{ "parts": [{ "text": prompt }] }] })).send().await?;
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+            self.config.model
+        );
+        let resp = self
+            .http
+            .post(&url)
+            .header("x-goog-api-key", api_key)
+            .json(&json!({ "contents": [{ "parts": [{ "text": prompt }] }] }))
+            .send()
+            .await?;
         let status = resp.status();
         let body: Value = resp.json().await?;
         if !status.is_success() {
-            return Err(LlmError::Provider { provider: "gemini".into(), message: format!("{status}: {body}") });
+            return Err(LlmError::Provider {
+                provider: "gemini".into(),
+                message: format!("{status}: {body}"),
+            });
         }
-        Ok(body.pointer("/candidates/0/content/parts/0/text").and_then(Value::as_str).unwrap_or_default().to_string())
+        Ok(body
+            .pointer("/candidates/0/content/parts/0/text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string())
     }
 
     async fn call_anthropic(&self, api_key: &str, prompt: &str) -> Result<String, LlmError> {
@@ -318,12 +373,24 @@ impl LlmRouter {
         let status = resp.status();
         let body: Value = resp.json().await?;
         if !status.is_success() {
-            return Err(LlmError::Provider { provider: "anthropic".into(), message: format!("{status}: {body}") });
+            return Err(LlmError::Provider {
+                provider: "anthropic".into(),
+                message: format!("{status}: {body}"),
+            });
         }
-        Ok(body.pointer("/content/0/text").and_then(Value::as_str).unwrap_or_default().to_string())
+        Ok(body
+            .pointer("/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string())
     }
 
-    async fn call_openai_compat(&self, base_url: &str, api_key: Option<&str>, prompt: &str) -> Result<String, LlmError> {
+    async fn call_openai_compat(
+        &self,
+        base_url: &str,
+        api_key: Option<&str>,
+        prompt: &str,
+    ) -> Result<String, LlmError> {
         let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
         let mut req = self.http.post(&url).json(&json!({
             "model": self.config.model,
@@ -336,17 +403,35 @@ impl LlmRouter {
         let status = resp.status();
         let body: Value = resp.json().await?;
         if !status.is_success() {
-            return Err(LlmError::Provider { provider: self.config.provider.as_str().into(), message: format!("{status}: {body}") });
+            return Err(LlmError::Provider {
+                provider: self.config.provider.as_str().into(),
+                message: format!("{status}: {body}"),
+            });
         }
-        Ok(body.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default().to_string())
+        Ok(body
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string())
     }
 }
 
-fn wrap_live_output(project_name: &str, stage: Stage, prompt: &str, raw_text: String) -> (String, Value, String, i32, i32) {
+fn wrap_live_output(
+    project_name: &str,
+    stage: Stage,
+    prompt: &str,
+    raw_text: String,
+) -> (String, Value, String, i32, i32) {
     let (_, mut base_json, _) = mock::mock_stage_artifact(project_name, stage, prompt);
     if let Value::Object(ref mut map) = base_json {
         map.insert("llm_narrative".into(), Value::String(raw_text.clone()));
     }
     let title = format!("{} — {}", project_name, stage.as_str().replace('_', " "));
-    (title, base_json, raw_text.clone(), (prompt.len() / 4) as i32, (raw_text.len() / 4) as i32)
+    (
+        title,
+        base_json,
+        raw_text.clone(),
+        (prompt.len() / 4) as i32,
+        (raw_text.len() / 4) as i32,
+    )
 }

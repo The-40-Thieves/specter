@@ -3,8 +3,8 @@
 use crate::pqc_and_nist::{
     build_roadmap, derive_health_dimensions, derive_nist_csf, maturity_tier,
 };
-pub use crate::score_types::{DimensionScores, Finding, RepoMetrics, SpecterScoreReport};
 use crate::score_types::PqcFinding;
+pub use crate::score_types::{DimensionScores, Finding, RepoMetrics, SpecterScoreReport};
 use std::collections::BTreeMap;
 
 pub(crate) struct FileScanResult {
@@ -78,7 +78,8 @@ pub(crate) fn compute_report(
         clamp_score(100.0 - (oversized_files as f32 / files_scanned as f32) * 120.0)
     };
     let complexity = clamp_score(100.0 - ((avg_branch_complexity - 2.0).max(0.0) * 8.0));
-    let security_posture = clamp_score(100.0 - crit_count * 25.0 - high_count * 12.0 - med_count * 4.0);
+    let security_posture =
+        clamp_score(100.0 - crit_count * 25.0 - high_count * 12.0 - med_count * 4.0);
     let test_ratio = if files_scanned == 0 {
         0.0
     } else {

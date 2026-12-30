@@ -23,7 +23,10 @@ fn short_nonce() -> String {
     format!("{nanos:06x}").chars().take(6).collect()
 }
 
-pub async fn sync_github_or_dry_run(owner: &str, repo: &str) -> Result<SyncOutcome, ConnectorError> {
+pub async fn sync_github_or_dry_run(
+    owner: &str,
+    repo: &str,
+) -> Result<SyncOutcome, ConnectorError> {
     let (owner, repo) = (owner.trim(), repo.trim());
     match GitHubClient::from_env() {
         Some(client) => {
@@ -116,14 +119,21 @@ pub async fn sync_gitlab_or_dry_run(project_ref: &str) -> Result<SyncOutcome, Co
     }
 }
 
-pub async fn notify_slack_or_dry_run(channel: &str, text: &str) -> Result<SyncOutcome, ConnectorError> {
+pub async fn notify_slack_or_dry_run(
+    channel: &str,
+    text: &str,
+) -> Result<SyncOutcome, ConnectorError> {
     let (channel, text) = (channel.trim(), text.trim());
     match SlackClient::from_env() {
         Some(client) => {
             let body: Value = client.post_message(channel, text).await?;
             Ok(SyncOutcome {
                 provider: "slack".into(),
-                external_id: body.get("ts").and_then(Value::as_str).unwrap_or("sent").to_string(),
+                external_id: body
+                    .get("ts")
+                    .and_then(Value::as_str)
+                    .unwrap_or("sent")
+                    .to_string(),
                 external_url: format!("https://slack.com/app_redirect?channel={channel}"),
                 status: "synced".into(),
             })

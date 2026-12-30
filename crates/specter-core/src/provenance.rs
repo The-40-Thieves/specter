@@ -67,11 +67,14 @@ impl Ed25519Signer {
         }
     }
 
-    pub fn from_seed_hex(key_id: impl Into<String>, seed_hex: &str) -> Result<Self, ProvenanceError> {
+    pub fn from_seed_hex(
+        key_id: impl Into<String>,
+        seed_hex: &str,
+    ) -> Result<Self, ProvenanceError> {
         let raw = hex::decode(seed_hex.trim())?;
-        let seed: [u8; 32] = raw
-            .try_into()
-            .map_err(|_| ProvenanceError::InvalidSeed("expected exactly 32 bytes (64 hex chars)".into()))?;
+        let seed: [u8; 32] = raw.try_into().map_err(|_| {
+            ProvenanceError::InvalidSeed("expected exactly 32 bytes (64 hex chars)".into())
+        })?;
         Ok(Self::from_seed_bytes(key_id, seed))
     }
 
@@ -165,8 +168,13 @@ pub struct DeliveryAttestationInput {
 /// `DSSEv1 <len(type)> <type> <len(body)> <body>`
 #[must_use]
 pub fn dsse_pae(payload_type: &str, body: &[u8]) -> Vec<u8> {
-    let mut out = format!("DSSEv1 {} {} {} ", payload_type.len(), payload_type, body.len())
-        .into_bytes();
+    let mut out = format!(
+        "DSSEv1 {} {} {} ",
+        payload_type.len(),
+        payload_type,
+        body.len()
+    )
+    .into_bytes();
     out.extend_from_slice(body);
     out
 }
@@ -282,10 +290,9 @@ pub fn verify_dsse_envelope(
     let verifying_key = VerifyingKey::from_bytes(&pub_bytes)
         .map_err(|e| ProvenanceError::SignatureInvalid(e.to_string()))?;
 
-    let sig_bytes: [u8; 64] = BASE64
-        .decode(&sig_entry.sig)?
-        .try_into()
-        .map_err(|_| ProvenanceError::SignatureInvalid("invalid Ed25519 signature length".into()))?;
+    let sig_bytes: [u8; 64] = BASE64.decode(&sig_entry.sig)?.try_into().map_err(|_| {
+        ProvenanceError::SignatureInvalid("invalid Ed25519 signature length".into())
+    })?;
     let signature = Signature::from_bytes(&sig_bytes);
 
     let payload_bytes = BASE64.decode(&envelope.payload)?;
@@ -331,7 +338,9 @@ pub struct ChainVerificationReport {
 }
 
 /// Offline verification of a sequence of hash-chained audit ledger entries.
-pub fn verify_ledger_chain(entries: &[ChainEntryRef]) -> Result<ChainVerificationReport, ProvenanceError> {
+pub fn verify_ledger_chain(
+    entries: &[ChainEntryRef],
+) -> Result<ChainVerificationReport, ProvenanceError> {
     let mut expected_prev = GENESIS_PREV_HASH.to_string();
     for entry in entries {
         if entry.prev_hash != expected_prev {
@@ -413,7 +422,13 @@ mod tests {
 
     #[test]
     fn ledger_chain_detects_tampering() {
-        let h1 = compute_entry_hash(GENESIS_PREV_HASH, "project.created", "owner", &json!({"a": 1})).unwrap();
+        let h1 = compute_entry_hash(
+            GENESIS_PREV_HASH,
+            "project.created",
+            "owner",
+            &json!({"a": 1}),
+        )
+        .unwrap();
         let h2 = compute_entry_hash(&h1, "gate.approved", "owner", &json!({"b": 2})).unwrap();
         let mut entries = vec![
             ChainEntryRef {

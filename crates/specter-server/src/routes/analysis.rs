@@ -44,10 +44,22 @@ pub(crate) async fn run_scan(
     let mut metrics_val = serde_json::to_value(&report.metrics).unwrap_or(json!({}));
     if let Some(map) = metrics_val.as_object_mut() {
         map.insert("maturity_tier".into(), json!(report.maturity_tier));
-        map.insert("health_dimensions".into(), serde_json::to_value(&report.health_dimensions).unwrap_or(json!({})));
-        map.insert("nist_csf".into(), serde_json::to_value(&report.nist_csf).unwrap_or(json!({})));
-        map.insert("pqc_findings".into(), serde_json::to_value(&report.pqc_findings).unwrap_or(json!([])));
-        map.insert("roadmap".into(), serde_json::to_value(&report.roadmap).unwrap_or(json!({})));
+        map.insert(
+            "health_dimensions".into(),
+            serde_json::to_value(&report.health_dimensions).unwrap_or(json!({})),
+        );
+        map.insert(
+            "nist_csf".into(),
+            serde_json::to_value(&report.nist_csf).unwrap_or(json!({})),
+        );
+        map.insert(
+            "pqc_findings".into(),
+            serde_json::to_value(&report.pqc_findings).unwrap_or(json!([])),
+        );
+        map.insert(
+            "roadmap".into(),
+            serde_json::to_value(&report.roadmap).unwrap_or(json!({})),
+        );
     }
     let row = state
         .db
@@ -64,7 +76,10 @@ pub(crate) async fn run_scan(
         )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok((StatusCode::CREATED, Json(json!({ "scan": row, "report": report }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "scan": row, "report": report })),
+    ))
 }
 
 pub(crate) async fn list_db_plans(
@@ -115,7 +130,10 @@ pub(crate) async fn create_db_plan(
         )
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok((StatusCode::CREATED, Json(json!({ "plan": row, "details": plan, "pipeline": pipeline }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "plan": row, "details": plan, "pipeline": pipeline })),
+    ))
 }
 
 pub(crate) async fn run_db_dry_run(

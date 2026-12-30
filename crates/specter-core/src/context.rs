@@ -30,7 +30,10 @@ pub struct AppContextSnapshot {
     pub markdown: String,
 }
 
-pub fn compile_app_context(project: &Project, artifacts: &[Artifact]) -> Result<AppContextSnapshot, specter_jcs::JcsError> {
+pub fn compile_app_context(
+    project: &Project,
+    artifacts: &[Artifact],
+) -> Result<AppContextSnapshot, specter_jcs::JcsError> {
     let mut approved: Vec<AppContextArtifactRef> = artifacts
         .iter()
         .filter(|a| a.status == "approved")

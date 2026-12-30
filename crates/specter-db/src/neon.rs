@@ -64,8 +64,12 @@ impl std::fmt::Debug for NeonBranchClient {
 
 impl NeonBranchClient {
     pub fn from_env() -> Option<Self> {
-        let api_key = std::env::var("NEON_API_KEY").ok().filter(|s| !s.is_empty())?;
-        let project_id = std::env::var("NEON_PROJECT_ID").ok().filter(|s| !s.is_empty())?;
+        let api_key = std::env::var("NEON_API_KEY")
+            .ok()
+            .filter(|s| !s.is_empty())?;
+        let project_id = std::env::var("NEON_PROJECT_ID")
+            .ok()
+            .filter(|s| !s.is_empty())?;
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
@@ -78,7 +82,10 @@ impl NeonBranchClient {
         })
     }
 
-    pub async fn create_ephemeral_branch(&self, name: &str) -> Result<(String, Option<String>), DbError> {
+    pub async fn create_ephemeral_branch(
+        &self,
+        name: &str,
+    ) -> Result<(String, Option<String>), DbError> {
         let url = format!(
             "https://console.neon.tech/api/v2/projects/{}/branches",
             self.project_id
@@ -96,7 +103,9 @@ impl NeonBranchClient {
         let status = resp.status();
         let body: Value = resp.json().await?;
         if !status.is_success() {
-            return Err(DbError::External(format!("Neon create_branch failed ({status}): {body}")));
+            return Err(DbError::External(format!(
+                "Neon create_branch failed ({status}): {body}"
+            )));
         }
         let branch_id = body
             .pointer("/branch/id")
@@ -139,7 +148,11 @@ impl NeonBranchClient {
                 let branch_db = SpecterDb::connect(&uri, 1)
                     .await
                     .map_err(|e| e.to_string())?;
-                let mut conn = branch_db.pool().acquire().await.map_err(|e| e.to_string())?;
+                let mut conn = branch_db
+                    .pool()
+                    .acquire()
+                    .await
+                    .map_err(|e| e.to_string())?;
                 conn.execute(ddl).await.map_err(|e| e.to_string())?;
                 drop(conn);
                 drop(branch_db);

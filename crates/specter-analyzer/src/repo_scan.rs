@@ -29,7 +29,13 @@ fn sql_regex() -> &'static Regex {
     })
 }
 
-type UnsafePattern = (&'static str, &'static str, &'static str, &'static str, Regex);
+type UnsafePattern = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Regex,
+);
 
 fn unsafe_patterns() -> &'static [UnsafePattern] {
     static PATS: OnceLock<Vec<UnsafePattern>> = OnceLock::new();
@@ -82,14 +88,19 @@ pub fn scan_repository(root: &Path) -> Result<SpecterScoreReport, AnalyzerError>
         )));
     }
 
-    let (source_files, has_lockfile) = walk_source_files(&canonical, MAX_FILES, MAX_FILE_BYTES, true);
+    let (source_files, has_lockfile) =
+        walk_source_files(&canonical, MAX_FILES, MAX_FILE_BYTES, true);
 
     let results: Vec<FileScanResult> = source_files
         .par_iter()
         .filter_map(|(path, rel, lang)| scan_file(rel, path, *lang))
         .collect();
 
-    Ok(compute_report(canonical.display().to_string(), results, has_lockfile))
+    Ok(compute_report(
+        canonical.display().to_string(),
+        results,
+        has_lockfile,
+    ))
 }
 
 fn scan_file(rel: &str, path: &Path, lang: SourceLang) -> Option<FileScanResult> {
@@ -186,7 +197,8 @@ fn scan_file(rel: &str, path: &Path, lang: SourceLang) -> Option<FileScanResult>
                 file: rel.clone(),
                 line: line_no,
                 message: "Potential hardcoded credential detected".into(),
-                remediation: "Remove secret from source and load via environment or secret manager.".into(),
+                remediation:
+                    "Remove secret from source and load via environment or secret manager.".into(),
             });
         }
         for (rule_id, sev, msg, rem, re) in unsafe_patterns() {
@@ -243,10 +255,7 @@ fn walk_ast(
             kind,
             "string_literal" | "raw_string_literal" | "string" | "template_string"
         );
-        let is_comment = matches!(
-            kind,
-            "line_comment" | "block_comment" | "comment"
-        );
+        let is_comment = matches!(kind, "line_comment" | "block_comment" | "comment");
         if is_string || is_comment {
             non_code_spans.push((node.start_byte(), node.end_byte()));
         }
@@ -283,7 +292,10 @@ fn walk_ast(
             && text.len() <= 2000
             && sql_regex().is_match(text)
         {
-            sql_snippets.push(text.trim_matches(|c| c == '"' || c == '\'' || c == '`').to_string());
+            sql_snippets.push(
+                text.trim_matches(|c| c == '"' || c == '\'' || c == '`')
+                    .to_string(),
+            );
         }
         for child in node.children(&mut cursor) {
             stack.push(child);
@@ -303,7 +315,11 @@ mod tests {
             "/// doc\npub fn run(x: i32) -> i32 {\n  if x > 0 { x } else { 0 }\n}\n",
         )
         .unwrap();
-        std::fs::write(dir.path().join("app_test.py"), "def test_ok():\n    assert True\n").unwrap();
+        std::fs::write(
+            dir.path().join("app_test.py"),
+            "def test_ok():\n    assert True\n",
+        )
+        .unwrap();
         std::fs::write(dir.path().join("Cargo.lock"), "").unwrap();
 
         let report = scan_repository(dir.path()).unwrap();
@@ -328,12 +344,18 @@ mod tests {
         .unwrap();
         let report = scan_repository(dir.path()).unwrap();
         assert!(
-            report.findings.iter().all(|f| !(f.file == "rules.rs" && f.rule_id == "SEC-EVAL")),
+            report
+                .findings
+                .iter()
+                .all(|f| !(f.file == "rules.rs" && f.rule_id == "SEC-EVAL")),
             "string/comment should not trigger SEC-EVAL: {:?}",
             report.findings
         );
         assert!(
-            report.findings.iter().any(|f| f.file == "bad.js" && f.rule_id == "SEC-EVAL"),
+            report
+                .findings
+                .iter()
+                .any(|f| f.file == "bad.js" && f.rule_id == "SEC-EVAL"),
             "actual eval() call MUST trigger SEC-EVAL: {:?}",
             report.findings
         );

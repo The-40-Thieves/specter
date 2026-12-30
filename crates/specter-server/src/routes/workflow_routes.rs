@@ -126,12 +126,19 @@ pub(crate) async fn batch_plan_work_orders(
             depends_on: w
                 .depends_on
                 .as_array()
-                .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default(),
         })
         .collect();
     let layers = compute_batch_execution_layers(&nodes);
-    Ok(Json(json!({ "layers": layers, "actionable_count": nodes.len() })))
+    Ok(Json(
+        json!({ "layers": layers, "actionable_count": nodes.len() }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,7 +183,9 @@ pub(crate) async fn create_snapshot(
         .list_app_context_snapshots(&ctx, project_id)
         .await
         .unwrap_or_default();
-    let semver = req.semver.unwrap_or_else(|| format!("v1.0.{}", existing.len()));
+    let semver = req
+        .semver
+        .unwrap_or_else(|| format!("v1.0.{}", existing.len()));
     let ref_code = format!("REF-{:03}", existing.len() + 1);
     let snap = compile_app_context(&project, &artifacts)
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -328,7 +337,12 @@ pub(crate) async fn export_artifact(
             [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
             format!(
                 "id,stage,version,status,title,sha256\n{},{},{},{},\"{}\",{}",
-                art.id, art.stage, art.version, art.status, art.title.replace('"', "\"\""), art.content_sha256
+                art.id,
+                art.stage,
+                art.version,
+                art.status,
+                art.title.replace('"', "\"\""),
+                art.content_sha256
             ),
         )),
         _ => Ok((

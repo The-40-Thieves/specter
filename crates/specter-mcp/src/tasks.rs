@@ -86,7 +86,12 @@ impl SpecterTaskStore {
                 let oldest_terminal = map
                     .iter()
                     .filter(|(_, t)| t.detailed.status().is_terminal())
-                    .min_by(|a, b| a.1.detailed.task.created_at.cmp(&b.1.detailed.task.created_at))
+                    .min_by(|a, b| {
+                        a.1.detailed
+                            .task
+                            .created_at
+                            .cmp(&b.1.detailed.task.created_at)
+                    })
                     .map(|(k, _)| k.clone());
                 if let Some(evict_id) = oldest_terminal {
                     map.remove(&evict_id);
@@ -153,9 +158,9 @@ impl SpecterTaskStore {
     /// Retrieve the current [`DetailedTask`] state (`tasks/get`).
     pub fn get_task(&self, task_id: &str) -> Result<GetTaskResult, McpError> {
         let map = self.inner.read().unwrap_or_else(PoisonError::into_inner);
-        let entry = map
-            .get(task_id)
-            .ok_or_else(|| McpError::invalid_params(format!("unknown task_id '{task_id}'"), None))?;
+        let entry = map.get(task_id).ok_or_else(|| {
+            McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
+        })?;
         Ok(GetTaskResult::new(entry.detailed.clone()))
     }
 
@@ -166,9 +171,9 @@ impl SpecterTaskStore {
         _input_responses: InputResponses,
     ) -> Result<(), McpError> {
         let map = self.inner.read().unwrap_or_else(PoisonError::into_inner);
-        let entry = map
-            .get(task_id)
-            .ok_or_else(|| McpError::invalid_params(format!("unknown task_id '{task_id}'"), None))?;
+        let entry = map.get(task_id).ok_or_else(|| {
+            McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
+        })?;
         if entry.detailed.status() != TaskStatus::InputRequired {
             return Err(McpError::invalid_params(
                 format!(
@@ -184,9 +189,9 @@ impl SpecterTaskStore {
     /// Cooperatively cancel a running task (`tasks/cancel`).
     pub fn cancel_task(&self, task_id: &str) -> Result<(), McpError> {
         let mut map = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-        let entry = map
-            .get_mut(task_id)
-            .ok_or_else(|| McpError::invalid_params(format!("unknown task_id '{task_id}'"), None))?;
+        let entry = map.get_mut(task_id).ok_or_else(|| {
+            McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
+        })?;
         if !entry.detailed.status().is_terminal() {
             if let Some(handle) = entry.handle.take() {
                 handle.abort();
@@ -241,10 +246,18 @@ mod tests {
             tokio::time::sleep(Duration::from_secs(30)).await;
             Ok(CallToolResult::success(vec![ContentBlock::text("never")]))
         });
-        store.cancel_task(&created.task.task_id).expect("cancel succeeds");
-        let after = store.get_task(&created.task.task_id).expect("task still retained");
+        store
+            .cancel_task(&created.task.task_id)
+            .expect("cancel succeeds");
+        let after = store
+            .get_task(&created.task.task_id)
+            .expect("task still retained");
         assert_eq!(after.task.status(), TaskStatus::Cancelled);
-        assert!(store.update_task(&created.task.task_id, InputResponses::new()).is_err());
+        assert!(
+            store
+                .update_task(&created.task.task_id, InputResponses::new())
+                .is_err()
+        );
     }
 
     #[test]

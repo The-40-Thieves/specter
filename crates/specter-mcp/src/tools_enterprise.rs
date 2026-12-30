@@ -56,8 +56,13 @@ impl SpecterMcpServer {
     pub(crate) async fn handle_work_order(&self, p: WorkOrderToolParams) -> String {
         match p.action.as_str() {
             "prepare_commit" => {
-                let code = p.code.unwrap_or_else(|| "WO-001".into()).to_ascii_uppercase();
-                let title = p.title.unwrap_or_else(|| "Implement governed work order".into());
+                let code = p
+                    .code
+                    .unwrap_or_else(|| "WO-001".into())
+                    .to_ascii_uppercase();
+                let title = p
+                    .title
+                    .unwrap_or_else(|| "Implement governed work order".into());
                 json!({
                     "branch": format!("specter/wo-{}", code.to_ascii_lowercase()),
                     "commit_message": format!("[{code}] {title}"),
@@ -69,7 +74,8 @@ impl SpecterMcpServer {
                     return json!({ "ok": false, "error": "database not connected" }).to_string();
                 };
                 let Some(Ok(pid)) = p.project_id.as_deref().map(Uuid::parse_str) else {
-                    return json!({ "ok": false, "error": "valid project_id required" }).to_string();
+                    return json!({ "ok": false, "error": "valid project_id required" })
+                        .to_string();
                 };
                 match db.list_work_orders(&self.state.default_ctx, pid).await {
                     Ok(rows) => serde_json::to_string_pretty(&rows).unwrap_or_default(),
@@ -81,7 +87,8 @@ impl SpecterMcpServer {
                     return json!({ "ok": false, "error": "database not connected" }).to_string();
                 };
                 let Some(Ok(pid)) = p.project_id.as_deref().map(Uuid::parse_str) else {
-                    return json!({ "ok": false, "error": "valid project_id required" }).to_string();
+                    return json!({ "ok": false, "error": "valid project_id required" })
+                        .to_string();
                 };
                 let empty = json!([]);
                 match db
@@ -106,7 +113,9 @@ impl SpecterMcpServer {
                     Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
                 }
             }
-            other => json!({ "ok": false, "error": format!("unknown action '{other}'") }).to_string(),
+            other => {
+                json!({ "ok": false, "error": format!("unknown action '{other}'") }).to_string()
+            }
         }
     }
 
@@ -215,14 +224,25 @@ impl SpecterMcpServer {
         };
         let out = match out {
             Ok(o) => o,
-            Err(e) => return json!({ "ok": false, "provider": provider, "error": e.to_string() }).to_string(),
+            Err(e) => {
+                return json!({ "ok": false, "provider": provider, "error": e.to_string() })
+                    .to_string();
+            }
         };
 
         if let (Some(db), Some(pid_str)) = (&self.state.db, &p.project_id)
             && let Ok(pid) = Uuid::parse_str(pid_str)
         {
             match db
-                .record_external_link(&self.state.default_ctx, pid, None, &out.provider, &out.external_id, &out.external_url, &out.status)
+                .record_external_link(
+                    &self.state.default_ctx,
+                    pid,
+                    None,
+                    &out.provider,
+                    &out.external_id,
+                    &out.external_url,
+                    &out.status,
+                )
                 .await
             {
                 Ok(link) => return json!({ "ok": true, "link": link }).to_string(),
@@ -240,11 +260,18 @@ impl SpecterMcpServer {
 
     pub(crate) async fn handle_run_recipe(&self, p: RunRecipeParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
-        let res = run_refactoring_recipe(Path::new(&target), &p.recipe_id, !p.execute.unwrap_or(false));
+        let res = run_refactoring_recipe(
+            Path::new(&target),
+            &p.recipe_id,
+            !p.execute.unwrap_or(false),
+        );
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 
-    pub(crate) async fn handle_attest_agent_decision(&self, p: AttestAgentDecisionParams) -> String {
+    pub(crate) async fn handle_attest_agent_decision(
+        &self,
+        p: AttestAgentDecisionParams,
+    ) -> String {
         let raw_in = p.input_payload.unwrap_or_default();
         let shielded = veil_process(&raw_in, VeilMode::Reversible);
         let input_sha = specter_jcs::sha256_hex_bytes(shielded.transformed.as_bytes());
@@ -254,7 +281,9 @@ impl SpecterMcpServer {
             agent_id: "specter-mcp".into(),
             delegated_principal: self.state.default_ctx.actor_id.clone(),
             actor_role: self.state.default_ctx.actor_role.as_str().to_string(),
-            resource: p.resource.unwrap_or_else(|| format!("mcp://specter/{}", p.tool_name)),
+            resource: p
+                .resource
+                .unwrap_or_else(|| format!("mcp://specter/{}", p.tool_name)),
             tool_name: p.tool_name,
             input_sha256: input_sha,
             output_sha256: None,
@@ -264,9 +293,9 @@ impl SpecterMcpServer {
             trace_id: Uuid::now_v7().to_string(),
             decided_at: chrono::Utc::now(),
         };
-        match sign_agent_decision_attestation(&self.state.signer, &input)
-            .and_then(|(env, sig)| build_transparency_bundle(&env, "specter.local/mcp/v1", &[]).map(|b| (env, sig, b)))
-        {
+        match sign_agent_decision_attestation(&self.state.signer, &input).and_then(|(env, sig)| {
+            build_transparency_bundle(&env, "specter.local/mcp/v1", &[]).map(|b| (env, sig, b))
+        }) {
             Ok((env, sig_hex, bundle)) => json!({
                 "ok": true,
                 "signature_hex": sig_hex,

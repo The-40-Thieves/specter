@@ -232,14 +232,13 @@ impl SpecterDb {
         resolved: bool,
     ) -> Result<SectionComment, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
-        let row = sqlx::query(
-            "UPDATE section_comments SET resolved = $2 WHERE id = $1 RETURNING *",
-        )
-        .bind(comment_id)
-        .bind(resolved)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| DbError::NotFound(format!("comment {comment_id}")))?;
+        let row =
+            sqlx::query("UPDATE section_comments SET resolved = $2 WHERE id = $1 RETURNING *")
+                .bind(comment_id)
+                .bind(resolved)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| DbError::NotFound(format!("comment {comment_id}")))?;
         tx.commit().await?;
         Ok(map_comment(&row))
     }

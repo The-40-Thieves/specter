@@ -87,9 +87,14 @@ pub fn build_router(state: AppState) -> Router {
 
     routes::api_router(state)
         .route("/metrics", axum::routing::get(metrics::metrics_prometheus))
-        .route("/api/v1/metrics/json", axum::routing::get(metrics::metrics_json))
+        .route(
+            "/api/v1/metrics/json",
+            axum::routing::get(metrics::metrics_json),
+        )
         .nest_service("/mcp", mcp_service)
-        .layer(axum::middleware::from_fn(metrics::request_telemetry_middleware))
+        .layer(axum::middleware::from_fn(
+            metrics::request_telemetry_middleware,
+        ))
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             StatusCode::GATEWAY_TIMEOUT,

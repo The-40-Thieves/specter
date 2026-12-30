@@ -43,7 +43,9 @@ pub fn run_local_security_scanners(
     repo_path: &Path,
     requested: &[String],
 ) -> SecurityScanSuiteResult {
-    let canonical = repo_path.canonicalize().unwrap_or_else(|_| repo_path.to_path_buf());
+    let canonical = repo_path
+        .canonicalize()
+        .unwrap_or_else(|_| repo_path.to_path_buf());
     let default_tools = ["gitleaks", "cargo-audit", "osv-scanner", "trivy", "bandit"];
     let selected: Vec<String> = if requested.is_empty() {
         default_tools.iter().map(|s| (*s).to_string()).collect()
@@ -71,7 +73,16 @@ pub fn run_local_security_scanners(
         let gl_cfg_str = gl_cfg_path.to_string_lossy().to_string();
         let args: Vec<&str> = match tool.as_str() {
             "gitleaks" => {
-                let mut v = vec!["detect", "--no-git", "--source", &target, "--report-format", "json", "--report-path", "-"];
+                let mut v = vec![
+                    "detect",
+                    "--no-git",
+                    "--source",
+                    &target,
+                    "--report-format",
+                    "json",
+                    "--report-path",
+                    "-",
+                ];
                 if gl_cfg_path.is_file() {
                     v.push("--config");
                     v.push(&gl_cfg_str);
@@ -80,7 +91,15 @@ pub fn run_local_security_scanners(
             }
             "cargo-audit" => vec!["audit", "--json"],
             "osv-scanner" => vec!["scan", "--format", "json", &target],
-            "trivy" => vec!["fs", "--format", "json", "--quiet", "--scanners", "vuln,misconfig", &target],
+            "trivy" => vec![
+                "fs",
+                "--format",
+                "json",
+                "--quiet",
+                "--scanners",
+                "vuln,misconfig",
+                &target,
+            ],
             "bandit" => vec!["-r", "-f", "json", &target],
             _ => {
                 statuses.push(ToolExecutionStatus {
@@ -93,7 +112,13 @@ pub fn run_local_security_scanners(
                 continue;
             }
         };
-        match run_command_with_timeout(&exe, &args, &canonical, &[], Duration::from_secs(SCANNER_TIMEOUT_SECS)) {
+        match run_command_with_timeout(
+            &exe,
+            &args,
+            &canonical,
+            &[],
+            Duration::from_secs(SCANNER_TIMEOUT_SECS),
+        ) {
             Ok(out) if out.timed_out => {
                 statuses.push(ToolExecutionStatus {
                     tool,
@@ -164,7 +189,10 @@ pub(crate) fn parse_scanner_json(tool: &str, raw: &str) -> Vec<NormalizedSecurit
 fn parse_gitleaks(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
     let Some(arr) = val.as_array() else { return };
     for item in arr.iter().take(40) {
-        let rule = item.get("RuleID").and_then(Value::as_str).unwrap_or("secret");
+        let rule = item
+            .get("RuleID")
+            .and_then(Value::as_str)
+            .unwrap_or("secret");
         let file = item.get("File").and_then(Value::as_str).unwrap_or("");
         let line = item.get("StartLine").and_then(Value::as_u64).unwrap_or(1) as usize;
         out.push(NormalizedSecurityFinding {
@@ -175,26 +203,56 @@ fn parse_gitleaks(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
             file: file.into(),
             line,
             message: "Potential hardcoded secret detected (value redacted).".into(),
-            fix_journey_prompt: format!("Remove secret flagged by {rule} in {file}:{line} and load via env/Secret Manager."),
+            fix_journey_prompt: format!(
+                "Remove secret flagged by {rule} in {file}:{line} and load via env/Secret Manager."
+            ),
         });
     }
 }
 
 fn parse_osv(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
-    let Some(results) = val.get("results").and_then(Value::as_array) else { return };
+    let Some(results) = val.get("results").and_then(Value::as_array) else {
+        return;
+    };
     for res in results {
-        let source = res.pointer("/source/path").and_then(Value::as_str).unwrap_or("");
-        let Some(pkgs) = res.get("packages").and_then(Value::as_array) else { continue };
+        let source = res
+            .pointer("/source/path")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Some(pkgs) = res.get("packages").and_then(Value::as_array) else {
+            continue;
+        };
         for p in pkgs {
-            let pkg = p.pointer("/package/name").and_then(Value::as_str).unwrap_or("pkg");
-            let ver = p.pointer("/package/version").and_then(Value::as_str).unwrap_or("");
+            let pkg = p
+                .pointer("/package/name")
+                .and_then(Value::as_str)
+                .unwrap_or("pkg");
+            let ver = p
+                .pointer("/package/version")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if let Some(groups) = p.get("groups").and_then(Value::as_array) {
                 for g in groups.iter().take(30) {
-                    let id = g.get("aliases").and_then(Value::as_array)
-                        .and_then(|a| a.iter().filter_map(Value::as_str).find(|s| s.starts_with("CVE-")))
-                        .or_else(|| g.get("ids").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str))
+                    let id = g
+                        .get("aliases")
+                        .and_then(Value::as_array)
+                        .and_then(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .find(|s| s.starts_with("CVE-"))
+                        })
+                        .or_else(|| {
+                            g.get("ids")
+                                .and_then(Value::as_array)
+                                .and_then(|a| a.first())
+                                .and_then(Value::as_str)
+                        })
                         .unwrap_or("OSV");
-                    let sev = g.get("max_severity").and_then(Value::as_str).map(cvss_to_severity).unwrap_or("medium");
+                    let sev = g
+                        .get("max_severity")
+                        .and_then(Value::as_str)
+                        .map(cvss_to_severity)
+                        .unwrap_or("medium");
                     out.push(NormalizedSecurityFinding {
                         tool: "osv-scanner".into(),
                         rule_id: id.into(),
@@ -203,13 +261,18 @@ fn parse_osv(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
                         file: source.into(),
                         line: 1,
                         message: format!("{pkg}@{ver}: vulnerable dependency ({id})"),
-                        fix_journey_prompt: format!("Upgrade {pkg} (currently {ver}) in {source} to remediate {id}."),
+                        fix_journey_prompt: format!(
+                            "Upgrade {pkg} (currently {ver}) in {source} to remediate {id}."
+                        ),
                     });
                 }
             } else if let Some(vulns) = p.get("vulnerabilities").and_then(Value::as_array) {
                 for v in vulns.iter().take(30) {
                     let id = v.get("id").and_then(Value::as_str).unwrap_or("OSV");
-                    let summary = v.get("summary").and_then(Value::as_str).unwrap_or("vulnerability");
+                    let summary = v
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .unwrap_or("vulnerability");
                     out.push(NormalizedSecurityFinding {
                         tool: "osv-scanner".into(),
                         rule_id: id.into(),
@@ -218,7 +281,9 @@ fn parse_osv(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
                         file: source.into(),
                         line: 1,
                         message: format!("{pkg}@{ver}: {summary}"),
-                        fix_journey_prompt: format!("Upgrade {pkg} (currently {ver}) in {source} to remediate {id}."),
+                        fix_journey_prompt: format!(
+                            "Upgrade {pkg} (currently {ver}) in {source} to remediate {id}."
+                        ),
                     });
                 }
             }
@@ -227,35 +292,58 @@ fn parse_osv(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
 }
 
 fn parse_trivy(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
-    let Some(results) = val.get("Results").and_then(Value::as_array) else { return };
+    let Some(results) = val.get("Results").and_then(Value::as_array) else {
+        return;
+    };
     for res in results {
         let target = res.get("Target").and_then(Value::as_str).unwrap_or("");
         if let Some(vulns) = res.get("Vulnerabilities").and_then(Value::as_array) {
             for v in vulns.iter().take(30) {
-                let cve = v.get("VulnerabilityID").and_then(Value::as_str).unwrap_or("VULN");
+                let cve = v
+                    .get("VulnerabilityID")
+                    .and_then(Value::as_str)
+                    .unwrap_or("VULN");
                 let pkg = v.get("PkgName").and_then(Value::as_str).unwrap_or("");
                 out.push(NormalizedSecurityFinding {
                     tool: "trivy".into(),
                     rule_id: cve.into(),
                     cve_id: Some(cve.into()),
-                    severity: v.get("Severity").and_then(Value::as_str).unwrap_or("medium").to_ascii_lowercase(),
+                    severity: v
+                        .get("Severity")
+                        .and_then(Value::as_str)
+                        .unwrap_or("medium")
+                        .to_ascii_lowercase(),
                     file: target.into(),
                     line: 1,
-                    message: format!("{pkg}: {}", v.get("Title").and_then(Value::as_str).unwrap_or("vulnerability")),
-                    fix_journey_prompt: format!("Remediate {cve} in {pkg} ({target}) with regression test."),
+                    message: format!(
+                        "{pkg}: {}",
+                        v.get("Title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("vulnerability")
+                    ),
+                    fix_journey_prompt: format!(
+                        "Remediate {cve} in {pkg} ({target}) with regression test."
+                    ),
                 });
             }
         }
         if let Some(misconfigs) = res.get("Misconfigurations").and_then(Value::as_array) {
             for m in misconfigs.iter().take(30) {
                 let id = m.get("ID").and_then(Value::as_str).unwrap_or("MISCONFIG");
-                let title = m.get("Title").and_then(Value::as_str).unwrap_or("misconfiguration");
+                let title = m
+                    .get("Title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("misconfiguration");
                 let msg = m.get("Message").and_then(Value::as_str).unwrap_or(title);
                 out.push(NormalizedSecurityFinding {
                     tool: "trivy".into(),
                     rule_id: id.into(),
                     cve_id: None,
-                    severity: m.get("Severity").and_then(Value::as_str).unwrap_or("medium").to_ascii_lowercase(),
+                    severity: m
+                        .get("Severity")
+                        .and_then(Value::as_str)
+                        .unwrap_or("medium")
+                        .to_ascii_lowercase(),
                     file: target.into(),
                     line: 1,
                     message: format!("{title}: {msg}"),
@@ -267,10 +355,21 @@ fn parse_trivy(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
 }
 
 fn parse_cargo_audit(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
-    let Some(list) = val.pointer("/vulnerabilities/list").and_then(Value::as_array) else { return };
+    let Some(list) = val
+        .pointer("/vulnerabilities/list")
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
     for v in list.iter().take(30) {
-        let id = v.pointer("/advisory/id").and_then(Value::as_str).unwrap_or("RUSTSEC");
-        let pkg = v.pointer("/package/name").and_then(Value::as_str).unwrap_or("");
+        let id = v
+            .pointer("/advisory/id")
+            .and_then(Value::as_str)
+            .unwrap_or("RUSTSEC");
+        let pkg = v
+            .pointer("/package/name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         out.push(NormalizedSecurityFinding {
             tool: "cargo-audit".into(),
             rule_id: id.into(),
@@ -278,14 +377,21 @@ fn parse_cargo_audit(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
             severity: "high".into(),
             file: "Cargo.lock".into(),
             line: 1,
-            message: format!("{pkg}: {}", v.pointer("/advisory/title").and_then(Value::as_str).unwrap_or("")),
+            message: format!(
+                "{pkg}: {}",
+                v.pointer("/advisory/title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            ),
             fix_journey_prompt: format!("Upgrade {pkg} to resolve {id} and run cargo test."),
         });
     }
 }
 
 fn parse_bandit(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
-    let Some(list) = val.get("results").and_then(Value::as_array) else { return };
+    let Some(list) = val.get("results").and_then(Value::as_array) else {
+        return;
+    };
     for v in list.iter().take(30) {
         let id = v.get("test_id").and_then(Value::as_str).unwrap_or("B000");
         let file = v.get("filename").and_then(Value::as_str).unwrap_or("");
@@ -294,10 +400,18 @@ fn parse_bandit(val: &Value, out: &mut Vec<NormalizedSecurityFinding>) {
             tool: "bandit".into(),
             rule_id: id.into(),
             cve_id: None,
-            severity: v.get("issue_severity").and_then(Value::as_str).unwrap_or("medium").to_ascii_lowercase(),
+            severity: v
+                .get("issue_severity")
+                .and_then(Value::as_str)
+                .unwrap_or("medium")
+                .to_ascii_lowercase(),
             file: file.into(),
             line,
-            message: v.get("issue_text").and_then(Value::as_str).unwrap_or("").into(),
+            message: v
+                .get("issue_text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
             fix_journey_prompt: format!("Fix Bandit {id} in {file}:{line} with unit test."),
         });
     }

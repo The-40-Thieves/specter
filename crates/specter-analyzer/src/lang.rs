@@ -91,14 +91,21 @@ pub(crate) fn walk_source_files(
         if let Some(name) = p.file_name().and_then(|n| n.to_str())
             && matches!(
                 name,
-                "Cargo.lock" | "package-lock.json" | "pnpm-lock.yaml" | "bun.lock" | "uv.lock" | "go.sum"
+                "Cargo.lock"
+                    | "package-lock.json"
+                    | "pnpm-lock.yaml"
+                    | "bun.lock"
+                    | "uv.lock"
+                    | "go.sum"
             )
         {
             has_lockfile = true;
         }
         if files.len() < max_files
             && let Some(lang) = SourceLang::from_path(p)
-            && p.metadata().map(|m| m.len() <= max_file_bytes).unwrap_or(false)
+            && p.metadata()
+                .map(|m| m.len() <= max_file_bytes)
+                .unwrap_or(false)
         {
             files.push((p.to_path_buf(), rel, lang));
         }

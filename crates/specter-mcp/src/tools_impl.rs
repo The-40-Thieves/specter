@@ -1,11 +1,11 @@
 //! Helper implementations for `SpecterMcpServer` tool handlers.
 
+use crate::SpecterMcpServer;
 use crate::params::{
     ApproveGateParams, GenerateStageParams, OpenGatePaneParams, OpenScorePaneParams,
     OpenSkillsPaneParams, ReadSkillParams, RecordCommitProvenanceParams, ScanRepoParams,
     SyncGitHubParams, SyncLinearParams, gate_inline_meta, score_inline_meta, skills_inline_meta,
 };
-use crate::SpecterMcpServer;
 use rmcp::{
     ErrorData as McpError,
     model::{CallToolResult, ContentBlock},
@@ -110,14 +110,16 @@ impl SpecterMcpServer {
         &self,
         p: ReadSkillParams,
     ) -> Result<CallToolResult, McpError> {
-        let read_res = self
-            .skills
-            .read_resource(&p.uri)
-            .ok_or_else(|| McpError::resource_not_found(format!("unknown skill resource {}", p.uri), None))?;
+        let read_res = self.skills.read_resource(&p.uri).ok_or_else(|| {
+            McpError::resource_not_found(format!("unknown skill resource {}", p.uri), None)
+        })?;
         let Some(rmcp::model::ResourceContents::TextResourceContents { text, .. }) =
             read_res.contents.first()
         else {
-            return Err(McpError::internal_error("skill resource is not UTF-8 text", None));
+            return Err(McpError::internal_error(
+                "skill resource is not UTF-8 text",
+                None,
+            ));
         };
         let manifest = self.skills.file_manifest_entry(&p.uri);
         let (digest, size, verified) = match &manifest {
@@ -370,7 +372,10 @@ impl SpecterMcpServer {
         let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
             return json!({ "ok": false, "error": "invalid project_id" }).to_string();
         };
-        let artifact_id = p.artifact_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let artifact_id = p
+            .artifact_id
+            .as_deref()
+            .and_then(|s| Uuid::parse_str(s).ok());
         let (env, _) = match sign_delivery_attestation(
             &self.state.signer,
             &DeliveryAttestationInput {
@@ -449,8 +454,17 @@ impl SpecterMcpServer {
         let Ok(project_id) = Uuid::parse_str(&p.project_id) else {
             return json!({ "ok": false, "error": "invalid project_id" }).to_string();
         };
-        let artifact_id = p.artifact_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
-        let out = match sync_linear_or_dry_run(&p.team_id, &p.title, p.description.as_deref().unwrap_or("")).await {
+        let artifact_id = p
+            .artifact_id
+            .as_deref()
+            .and_then(|s| Uuid::parse_str(s).ok());
+        let out = match sync_linear_or_dry_run(
+            &p.team_id,
+            &p.title,
+            p.description.as_deref().unwrap_or(""),
+        )
+        .await
+        {
             Ok(o) => o,
             Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };

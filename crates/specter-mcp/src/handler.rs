@@ -172,7 +172,9 @@ impl ServerHandler for SpecterMcpServer {
                 .skills
                 .read_resource(uri)
                 .map(Into::into)
-                .ok_or_else(|| McpError::resource_not_found(format!("unknown skill resource {uri}"), None));
+                .ok_or_else(|| {
+                    McpError::resource_not_found(format!("unknown skill resource {uri}"), None)
+                });
         }
         if let Some(rest) = uri.strip_prefix("specter://projects/") {
             let mut parts = rest.splitn(2, '/');
@@ -211,14 +213,22 @@ impl ServerHandler for SpecterMcpServer {
                         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
                     serde_json::to_string_pretty(&entries).unwrap_or_default()
                 }
-                _ => return Err(McpError::resource_not_found(format!("unknown resource {uri}"), None)),
+                _ => {
+                    return Err(McpError::resource_not_found(
+                        format!("unknown resource {uri}"),
+                        None,
+                    ));
+                }
             };
             return Ok(ReadResourceResult::new(vec![
                 ResourceContents::text(json_text, uri).with_mime_type("application/json"),
             ])
             .into());
         }
-        Err(McpError::resource_not_found(format!("unknown resource {uri}"), None))
+        Err(McpError::resource_not_found(
+            format!("unknown resource {uri}"),
+            None,
+        ))
     }
 
     async fn list_prompts(
@@ -229,17 +239,23 @@ impl ServerHandler for SpecterMcpServer {
         let prompts = vec![
             Prompt::new(
                 "spec_grounded_implement",
-                Some("Implement an approved Specter user story strictly within its architecture constraints and policy guardrails."),
+                Some(
+                    "Implement an approved Specter user story strictly within its architecture constraints and policy guardrails.",
+                ),
                 Some(vec![PromptArgument::new("project_id").with_required(true)]),
             ),
             Prompt::new(
                 "architecture_tradeoff_review",
-                Some("Review 3 generated architecture options with explicit pros, cons, security boundaries, and failure modes."),
+                Some(
+                    "Review 3 generated architecture options with explicit pros, cons, security boundaries, and failure modes.",
+                ),
                 Some(vec![PromptArgument::new("project_id").with_required(true)]),
             ),
             Prompt::new(
                 "modernization_assessment",
-                Some("Analyze a legacy repository via SpecterScore and draft a phased modernization blueprint."),
+                Some(
+                    "Analyze a legacy repository via SpecterScore and draft a phased modernization blueprint.",
+                ),
                 Some(vec![PromptArgument::new("path").with_required(true)]),
             ),
         ];
@@ -271,7 +287,12 @@ impl ServerHandler for SpecterMcpServer {
                 "Run `specter_scan_repo` on `{}`. Summarize the 8-dimension SpecterScore, prioritize critical/high findings, and propose phased migration user stories.",
                 arg("path")
             ),
-            other => return Err(McpError::invalid_params(format!("unknown prompt '{other}'"), None)),
+            other => {
+                return Err(McpError::invalid_params(
+                    format!("unknown prompt '{other}'"),
+                    None,
+                ));
+            }
         };
         Ok(GetPromptResult::new(vec![PromptMessage::new(
             Role::User,
@@ -288,9 +309,16 @@ mod tests {
 
     #[test]
     fn mcp_app_fallback_html_is_valid() {
-        for name in ["pipeline-gate.html", "specterscore.html", "skills-explorer.html"] {
+        for name in [
+            "pipeline-gate.html",
+            "specterscore.html",
+            "skills-explorer.html",
+        ] {
             let html = load_mcp_app_html(name);
-            assert!(html.to_ascii_lowercase().contains("<!doctype html>"), "{name}");
+            assert!(
+                html.to_ascii_lowercase().contains("<!doctype html>"),
+                "{name}"
+            );
         }
     }
 
@@ -302,9 +330,7 @@ mod tests {
         assert!(info.capabilities.resources.is_some());
         assert!(info.capabilities.prompts.is_some());
         assert!(
-            info.capabilities
-                .skills()
-                .is_some_and(|s| s.directory_read),
+            info.capabilities.skills().is_some_and(|s| s.directory_read),
             "must advertise SEP-2640 skills with directoryRead"
         );
         assert!(

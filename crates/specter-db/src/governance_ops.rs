@@ -108,7 +108,10 @@ impl SpecterDb {
         Ok(map_policy(&row))
     }
 
-    pub async fn list_custom_policies(&self, ctx: &TenantContext) -> Result<Vec<CustomPolicy>, DbError> {
+    pub async fn list_custom_policies(
+        &self,
+        ctx: &TenantContext,
+    ) -> Result<Vec<CustomPolicy>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM custom_policies ORDER BY created_at DESC")
             .fetch_all(&mut *tx)
@@ -148,7 +151,10 @@ impl SpecterDb {
         Ok(map_stage(&row))
     }
 
-    pub async fn list_custom_stages(&self, ctx: &TenantContext) -> Result<Vec<CustomStage>, DbError> {
+    pub async fn list_custom_stages(
+        &self,
+        ctx: &TenantContext,
+    ) -> Result<Vec<CustomStage>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM custom_stages ORDER BY created_at DESC")
             .fetch_all(&mut *tx)
@@ -188,7 +194,10 @@ impl SpecterDb {
         Ok(map_template(&row))
     }
 
-    pub async fn list_custom_templates(&self, ctx: &TenantContext) -> Result<Vec<CustomTemplate>, DbError> {
+    pub async fn list_custom_templates(
+        &self,
+        ctx: &TenantContext,
+    ) -> Result<Vec<CustomTemplate>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM custom_templates ORDER BY created_at DESC")
             .fetch_all(&mut *tx)
@@ -224,7 +233,10 @@ impl SpecterDb {
         Ok(map_settings(&row))
     }
 
-    pub async fn get_tenant_settings(&self, ctx: &TenantContext) -> Result<TenantSettings, DbError> {
+    pub async fn get_tenant_settings(
+        &self,
+        ctx: &TenantContext,
+    ) -> Result<TenantSettings, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let row = sqlx::query("SELECT * FROM tenant_settings WHERE org_id = $1")
             .bind(ctx.org_id)
@@ -277,7 +289,11 @@ impl SpecterDb {
         Ok(map_ds_log(&row))
     }
 
-    pub async fn list_veil_logs(&self, ctx: &TenantContext, limit: i64) -> Result<Vec<VeilAuditRecord>, DbError> {
+    pub async fn list_veil_logs(
+        &self,
+        ctx: &TenantContext,
+        limit: i64,
+    ) -> Result<Vec<VeilAuditRecord>, DbError> {
         let mut tx = self.begin_tenant_tx(ctx).await?;
         let rows = sqlx::query("SELECT * FROM veil_audit_log ORDER BY seq DESC LIMIT $1")
             .bind(limit.clamp(1, 500))
@@ -290,51 +306,85 @@ impl SpecterDb {
 
 fn map_kb(r: &PgRow) -> KbDocument {
     KbDocument {
-        id: r.get("id"), org_id: r.get("org_id"), team_id: r.get("team_id"),
-        title: r.get("title"), source_type: r.get("source_type"), source_ref: r.get("source_ref"),
-        content_md: r.get("content_md"), priority: r.get("priority"), stage_scope: r.get("stage_scope"),
-        folder: r.get("folder"), created_at: r.get("created_at"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        team_id: r.get("team_id"),
+        title: r.get("title"),
+        source_type: r.get("source_type"),
+        source_ref: r.get("source_ref"),
+        content_md: r.get("content_md"),
+        priority: r.get("priority"),
+        stage_scope: r.get("stage_scope"),
+        folder: r.get("folder"),
+        created_at: r.get("created_at"),
     }
 }
 fn map_policy(r: &PgRow) -> CustomPolicy {
     CustomPolicy {
-        id: r.get("id"), org_id: r.get("org_id"), team_id: r.get("team_id"),
-        name: r.get("name"), category: r.get("category"), framework: r.get("framework"),
-        stage_scope: r.get("stage_scope"), rule_description: r.get("rule_description"),
-        rego_source: r.get("rego_source"), enabled: r.get("enabled"), created_at: r.get("created_at"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        team_id: r.get("team_id"),
+        name: r.get("name"),
+        category: r.get("category"),
+        framework: r.get("framework"),
+        stage_scope: r.get("stage_scope"),
+        rule_description: r.get("rule_description"),
+        rego_source: r.get("rego_source"),
+        enabled: r.get("enabled"),
+        created_at: r.get("created_at"),
     }
 }
 fn map_stage(r: &PgRow) -> CustomStage {
     CustomStage {
-        id: r.get("id"), org_id: r.get("org_id"), slug: r.get("slug"), name: r.get("name"),
-        position_after: r.get("position_after"), journey_scope: r.get("journey_scope"),
-        system_prompt: r.get("system_prompt"), user_prompt: r.get("user_prompt"),
-        required_sections: r.get("required_sections"), hard_deps: r.get("hard_deps"),
-        soft_deps: r.get("soft_deps"), context_budget: r.get("context_budget"),
-        requires_approval: r.get("requires_approval"), enabled: r.get("enabled"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        slug: r.get("slug"),
+        name: r.get("name"),
+        position_after: r.get("position_after"),
+        journey_scope: r.get("journey_scope"),
+        system_prompt: r.get("system_prompt"),
+        user_prompt: r.get("user_prompt"),
+        required_sections: r.get("required_sections"),
+        hard_deps: r.get("hard_deps"),
+        soft_deps: r.get("soft_deps"),
+        context_budget: r.get("context_budget"),
+        requires_approval: r.get("requires_approval"),
+        enabled: r.get("enabled"),
         created_at: r.get("created_at"),
     }
 }
 fn map_template(r: &PgRow) -> CustomTemplate {
     CustomTemplate {
-        id: r.get("id"), org_id: r.get("org_id"), slug: r.get("slug"), name: r.get("name"),
-        category: r.get("category"), source_stack: r.get("source_stack"),
-        target_stack: r.get("target_stack"), config_json: r.get("config_json"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        slug: r.get("slug"),
+        name: r.get("name"),
+        category: r.get("category"),
+        source_stack: r.get("source_stack"),
+        target_stack: r.get("target_stack"),
+        config_json: r.get("config_json"),
         created_at: r.get("created_at"),
     }
 }
 fn map_settings(r: &PgRow) -> TenantSettings {
     TenantSettings {
-        org_id: r.get("org_id"), default_model_tier: r.get("default_model_tier"),
+        org_id: r.get("org_id"),
+        default_model_tier: r.get("default_model_tier"),
         allow_unapproved_access: r.get("allow_unapproved_access"),
-        feature_flags_json: r.get("feature_flags_json"), updated_at: r.get("updated_at"),
+        feature_flags_json: r.get("feature_flags_json"),
+        updated_at: r.get("updated_at"),
     }
 }
 fn map_ds_log(r: &PgRow) -> VeilAuditRecord {
     VeilAuditRecord {
-        seq: r.get("seq"), id: r.get("id"), org_id: r.get("org_id"),
-        surface: r.get("surface"), action: r.get("action"),
-        input_sha256: r.get("input_sha256"), output_sha256: r.get("output_sha256"),
-        counts_json: r.get("counts_json"), created_at: r.get("created_at"),
+        seq: r.get("seq"),
+        id: r.get("id"),
+        org_id: r.get("org_id"),
+        surface: r.get("surface"),
+        action: r.get("action"),
+        input_sha256: r.get("input_sha256"),
+        output_sha256: r.get("output_sha256"),
+        counts_json: r.get("counts_json"),
+        created_at: r.get("created_at"),
     }
 }

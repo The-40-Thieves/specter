@@ -6,10 +6,8 @@
 
 use crate::{
     ApiError, AppState, auth_ctx,
-    rbac::{require_writer},
-    vmcp::{
-        attest_vmcp_decision, call_http_mcp, call_self_tool, probe_stdio_mcp, self_tools_list,
-    },
+    rbac::require_writer,
+    vmcp::{attest_vmcp_decision, call_http_mcp, call_self_tool, probe_stdio_mcp, self_tools_list},
 };
 use axum::{
     Json,
@@ -70,7 +68,9 @@ pub(crate) async fn list_vmcp_tools(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     if req.server_slug == "specter-self" {
-        return Ok(Json(json!({ "server_slug": "specter-self", "tools": self_tools_list() })));
+        return Ok(Json(
+            json!({ "server_slug": "specter-self", "tools": self_tools_list() }),
+        ));
     }
     let catalog = state
         .db
@@ -78,7 +78,10 @@ pub(crate) async fn list_vmcp_tools(
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let Some(entry) = catalog.into_iter().find(|c| c.slug == req.server_slug) else {
-        return Err(ApiError(StatusCode::NOT_FOUND, format!("unknown vMCP server '{}'", req.server_slug)));
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("unknown vMCP server '{}'", req.server_slug),
+        ));
     };
     let tools = if entry.transport == "http" || entry.transport == "sse" {
         call_http_mcp(&entry.endpoint_or_cmd, "tools/list", json!({}))
@@ -91,7 +94,9 @@ pub(crate) async fn list_vmcp_tools(
             .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
     };
-    Ok(Json(json!({ "server_slug": req.server_slug, "tools": tools })))
+    Ok(Json(
+        json!({ "server_slug": req.server_slug, "tools": tools }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,11 +149,16 @@ pub(crate) async fn call_vmcp_tool(
         }
         return Err(ApiError(
             StatusCode::FORBIDDEN,
-            format!("role '{}' is not permitted to invoke mutating vMCP tool '{}'", ctx.actor_role.as_str(), req.tool_name),
+            format!(
+                "role '{}' is not permitted to invoke mutating vMCP tool '{}'",
+                ctx.actor_role.as_str(),
+                req.tool_name
+            ),
         ));
     }
 
-    let safe_args: Value = serde_json::from_str(&shielded_in.transformed).unwrap_or_else(|_| json!({}));
+    let safe_args: Value =
+        serde_json::from_str(&shielded_in.transformed).unwrap_or_else(|_| json!({}));
     let raw_result = if req.server_slug == "specter-self" {
         call_self_tool(&req.tool_name, &safe_args)
             .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?
@@ -159,7 +169,10 @@ pub(crate) async fn call_vmcp_tool(
             .await
             .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         let Some(entry) = catalog.into_iter().find(|c| c.slug == req.server_slug) else {
-            return Err(ApiError(StatusCode::NOT_FOUND, format!("unknown vMCP server '{}'", req.server_slug)));
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                format!("unknown vMCP server '{}'", req.server_slug),
+            ));
         };
         if entry.transport == "http" || entry.transport == "sse" {
             call_http_mcp(
@@ -172,10 +185,12 @@ pub(crate) async fn call_vmcp_tool(
         } else {
             let cmd = entry.endpoint_or_cmd.clone();
             let tname = req.tool_name.clone();
-            tokio::task::spawn_blocking(move || probe_stdio_mcp(&cmd, "tools/call", json!({ "name": tname })))
-                .await
-                .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
+            tokio::task::spawn_blocking(move || {
+                probe_stdio_mcp(&cmd, "tools/call", json!({ "name": tname }))
+            })
+            .await
+            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
         }
     };
 
@@ -280,9 +295,10 @@ pub(crate) async fn run_recipe(
     let target = PathBuf::from(req.repo_path.unwrap_or_else(|| ".".into()));
     let recipe_id = req.recipe_id.clone();
     let dry_run = req.dry_run.unwrap_or(true);
-    let res = tokio::task::spawn_blocking(move || run_refactoring_recipe(&target, &recipe_id, dry_run))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let res =
+        tokio::task::spawn_blocking(move || run_refactoring_recipe(&target, &recipe_id, dry_run))
+            .await
+            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "result": res })))
 }
 

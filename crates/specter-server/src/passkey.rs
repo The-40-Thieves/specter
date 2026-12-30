@@ -77,7 +77,8 @@ pub fn verify_ed25519_assertion(
     if auth_data.len() < 37 {
         return Err(PasskeyError::ShortAuthData);
     }
-    let new_count = u32::from_be_bytes([auth_data[33], auth_data[34], auth_data[35], auth_data[36]]) as i64;
+    let new_count =
+        u32::from_be_bytes([auth_data[33], auth_data[34], auth_data[35], auth_data[36]]) as i64;
     if last_sign_count > 0 && new_count <= last_sign_count {
         return Err(PasskeyError::SignCountRegression);
     }

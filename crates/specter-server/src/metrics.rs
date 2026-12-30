@@ -52,7 +52,8 @@ pub(crate) async fn request_telemetry_middleware(req: Request<Body>, next: Next)
     resp
 }
 
-pub(crate) async fn metrics_prometheus() -> ([(axum::http::header::HeaderName, &'static str); 1], String) {
+pub(crate) async fn metrics_prometheus()
+-> ([(axum::http::header::HeaderName, &'static str); 1], String) {
     let total = REQUESTS_TOTAL.load(Ordering::Relaxed);
     let errors = ERRORS_TOTAL.load(Ordering::Relaxed);
     let latency = LATENCY_MS_SUM.load(Ordering::Relaxed);
@@ -67,14 +68,24 @@ pub(crate) async fn metrics_prometheus() -> ([(axum::http::header::HeaderName, &
          # TYPE specter_http_latency_ms_sum counter\n\
          specter_http_latency_ms_sum {latency}\n"
     );
-    ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], body)
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4",
+        )],
+        body,
+    )
 }
 
 pub(crate) async fn metrics_json() -> Json<Value> {
     let total = REQUESTS_TOTAL.load(Ordering::Relaxed);
     let errors = ERRORS_TOTAL.load(Ordering::Relaxed);
     let latency = LATENCY_MS_SUM.load(Ordering::Relaxed);
-    let avg = if total > 0 { latency as f64 / total as f64 } else { 0.0 };
+    let avg = if total > 0 {
+        latency as f64 / total as f64
+    } else {
+        0.0
+    };
     Json(json!({
         "requests_total": total,
         "errors_total": errors,

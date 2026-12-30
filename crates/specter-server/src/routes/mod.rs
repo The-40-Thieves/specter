@@ -32,15 +32,27 @@ pub(crate) fn api_router(state: AppState) -> Router {
         )
         .route("/api/v1/projects/{id}", get(projects::get_project))
         // Pipeline, RTM, Policy Evaluation, Passkey Challenge & Gate Approval
-        .route("/api/v1/projects/{id}/artifacts", get(pipeline::list_artifacts))
+        .route(
+            "/api/v1/projects/{id}/artifacts",
+            get(pipeline::list_artifacts),
+        )
         .route(
             "/api/v1/projects/{id}/artifacts/generate",
             post(pipeline::generate_stage),
         )
         .route("/api/v1/projects/{id}/rtm", get(pipeline::list_rtm))
-        .route("/api/v1/projects/{id}/context", get(pipeline::get_app_context))
-        .route("/api/v1/projects/{id}/approvals", get(pipeline::list_approvals))
-        .route("/api/v1/artifacts/{id}/select-option", post(pipeline::select_option))
+        .route(
+            "/api/v1/projects/{id}/context",
+            get(pipeline::get_app_context),
+        )
+        .route(
+            "/api/v1/projects/{id}/approvals",
+            get(pipeline::list_approvals),
+        )
+        .route(
+            "/api/v1/artifacts/{id}/select-option",
+            post(pipeline::select_option),
+        )
         .route(
             "/api/v1/artifacts/{id}/evaluate-policy",
             post(pipeline::evaluate_artifact_policy),
@@ -59,13 +71,22 @@ pub(crate) fn api_router(state: AppState) -> Router {
             "/api/v1/projects/{id}/db-migrations",
             get(analysis::list_db_plans).post(analysis::create_db_plan),
         )
-        .route("/api/v1/db-migrations/{id}/dry-run", post(analysis::run_db_dry_run))
+        .route(
+            "/api/v1/db-migrations/{id}/dry-run",
+            post(analysis::run_db_dry_run),
+        )
         // Governance, Policies, Ledger, Passkeys & Delivery Provenance
         .route("/api/v1/policies", get(governance::list_policies))
-        .route("/api/v1/policies/evaluate", post(governance::evaluate_raw_policy))
+        .route(
+            "/api/v1/policies/evaluate",
+            post(governance::evaluate_raw_policy),
+        )
         .route("/api/v1/ledger", get(governance::list_ledger))
         .route("/api/v1/ledger/verify", get(governance::verify_ledger))
-        .route("/api/v1/provenance/verify", post(governance::verify_envelope))
+        .route(
+            "/api/v1/provenance/verify",
+            post(governance::verify_envelope),
+        )
         .route(
             "/api/v1/auth/passkeys",
             get(governance::list_passkeys).post(governance::register_passkey),
@@ -83,11 +104,26 @@ pub(crate) fn api_router(state: AppState) -> Router {
             "/api/v1/projects/{id}/external-links",
             get(connectors::list_external_links),
         )
-        .route("/api/v1/projects/{id}/sync/github", post(connectors::sync_github))
-        .route("/api/v1/projects/{id}/sync/linear", post(connectors::sync_linear))
-        .route("/api/v1/projects/{id}/sync/jira", post(connectors::sync_jira))
-        .route("/api/v1/projects/{id}/sync/gitlab", post(connectors::sync_gitlab))
-        .route("/api/v1/projects/{id}/notify/slack", post(connectors::notify_slack))
+        .route(
+            "/api/v1/projects/{id}/sync/github",
+            post(connectors::sync_github),
+        )
+        .route(
+            "/api/v1/projects/{id}/sync/linear",
+            post(connectors::sync_linear),
+        )
+        .route(
+            "/api/v1/projects/{id}/sync/jira",
+            post(connectors::sync_jira),
+        )
+        .route(
+            "/api/v1/projects/{id}/sync/gitlab",
+            post(connectors::sync_gitlab),
+        )
+        .route(
+            "/api/v1/projects/{id}/notify/slack",
+            post(connectors::notify_slack),
+        )
         .route("/api/v1/llm/status", get(connectors::llm_status))
         .route("/api/v1/mcp-apps/{name}", get(connectors::serve_mcp_app))
         .route("/webhooks/github", post(connectors::webhook_github))
@@ -109,14 +145,26 @@ pub(crate) fn api_router(state: AppState) -> Router {
             "/api/v1/projects/{id}/snapshots",
             get(workflow_routes::list_snapshots).post(workflow_routes::create_snapshot),
         )
-        .route("/api/v1/snapshots/{id}/fork", post(workflow_routes::fork_snapshot))
+        .route(
+            "/api/v1/snapshots/{id}/fork",
+            post(workflow_routes::fork_snapshot),
+        )
         .route(
             "/api/v1/artifacts/{id}/comments",
             get(workflow_routes::list_comments).post(workflow_routes::create_comment),
         )
-        .route("/api/v1/comments/{id}/resolve", post(workflow_routes::resolve_comment))
-        .route("/api/v1/artifacts/{id}/export", get(workflow_routes::export_artifact))
-        .route("/api/v1/artifacts/{id}/review-board", post(workbench_routes::run_artifact_review_board))
+        .route(
+            "/api/v1/comments/{id}/resolve",
+            post(workflow_routes::resolve_comment),
+        )
+        .route(
+            "/api/v1/artifacts/{id}/export",
+            get(workflow_routes::export_artifact),
+        )
+        .route(
+            "/api/v1/artifacts/{id}/review-board",
+            post(workbench_routes::run_artifact_review_board),
+        )
         .route(
             "/api/v1/projects/{id}/coding-agent/run",
             post(workbench_routes::run_coding_agent_endpoint),
@@ -125,13 +173,22 @@ pub(crate) fn api_router(state: AppState) -> Router {
             "/api/v1/projects/{id}/knowledge-graph",
             get(workbench_routes::get_knowledge_graph),
         )
-        .route("/api/v1/projects/{id}/code-scan", post(workbench_routes::run_local_code_scan))
+        .route(
+            "/api/v1/projects/{id}/code-scan",
+            post(workbench_routes::run_local_code_scan),
+        )
         .route(
             "/api/v1/projects/{id}/scans/report.html",
             get(workbench_routes::get_scan_report_html),
         )
-        .route("/api/v1/projects/{id}/scans/compare", get(workbench_routes::compare_scans))
-        .route("/api/v1/tools/local", get(workbench_routes::list_local_tools))
+        .route(
+            "/api/v1/projects/{id}/scans/compare",
+            get(workbench_routes::compare_scans),
+        )
+        .route(
+            "/api/v1/tools/local",
+            get(workbench_routes::list_local_tools),
+        )
         // Enterprise Hub: Services, Cloud Blueprint, Teams, Roadmap, KB, Templates, Stages, SpecterVeil
         .route(
             "/api/v1/services",
@@ -201,17 +258,38 @@ pub(crate) fn api_router(state: AppState) -> Router {
         )
         .route("/api/v1/veil/logs", get(enterprise_hub::list_veil_logs))
         .route("/api/v1/veil/inspect", post(enterprise_hub::inspect_veil))
-        .route("/api/v1/analytics/insights", get(enterprise_hub::get_insights))
-        .route("/api/v1/connectors/catalog", get(enterprise_hub::get_connector_catalog))
-        .route("/api/v1/integrations/ide-configs", get(enterprise_hub::get_ide_configs))
+        .route(
+            "/api/v1/analytics/insights",
+            get(enterprise_hub::get_insights),
+        )
+        .route(
+            "/api/v1/connectors/catalog",
+            get(enterprise_hub::get_connector_catalog),
+        )
+        .route(
+            "/api/v1/integrations/ide-configs",
+            get(enterprise_hub::get_ide_configs),
+        )
         // Virtual MCP Gateway (vMCP), Symbol Graph (+SCIP), Refactoring Recipes & agent-decision/v0.1
         .route("/api/v1/vmcp/servers", get(vmcp_routes::list_vmcp_servers))
         .route("/api/v1/vmcp/tools", post(vmcp_routes::list_vmcp_tools))
         .route("/api/v1/vmcp/call", post(vmcp_routes::call_vmcp_tool))
-        .route("/api/v1/projects/{id}/symbol-graph", get(vmcp_routes::get_symbol_graph))
+        .route(
+            "/api/v1/projects/{id}/symbol-graph",
+            get(vmcp_routes::get_symbol_graph),
+        )
         .route("/api/v1/recipes", get(vmcp_routes::list_recipes))
-        .route("/api/v1/projects/{id}/recipes/run", post(vmcp_routes::run_recipe))
-        .route("/api/v1/provenance/agent-decision", post(vmcp_routes::sign_agent_decision_endpoint))
-        .route("/api/v1/provenance/bundle/verify", post(vmcp_routes::verify_bundle_endpoint))
+        .route(
+            "/api/v1/projects/{id}/recipes/run",
+            post(vmcp_routes::run_recipe),
+        )
+        .route(
+            "/api/v1/provenance/agent-decision",
+            post(vmcp_routes::sign_agent_decision_endpoint),
+        )
+        .route(
+            "/api/v1/provenance/bundle/verify",
+            post(vmcp_routes::verify_bundle_endpoint),
+        )
         .with_state(state)
 }

@@ -20,7 +20,13 @@ fn sanitize_slug(story_code: &str) -> Result<String, String> {
         .trim()
         .to_ascii_lowercase()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let trimmed = slug.trim_matches('-').to_string();
     if trimmed.is_empty() {
@@ -96,7 +102,10 @@ pub fn remove_isolated_worktree(handle: &WorktreeHandle) {
 }
 
 /// Execute a verification command inside the isolated worktree with a 120s timeout.
-pub fn run_verify_in_worktree(worktree_path: &Path, cmd: &[String]) -> Result<(bool, String), String> {
+pub fn run_verify_in_worktree(
+    worktree_path: &Path,
+    cmd: &[String],
+) -> Result<(bool, String), String> {
     let Some(first) = cmd.first() else {
         return Ok((true, "no verify command specified".into()));
     };
@@ -115,7 +124,11 @@ pub fn run_verify_in_worktree(worktree_path: &Path, cmd: &[String]) -> Result<(b
     } else if out.success {
         out.stdout.chars().take(600).collect()
     } else {
-        out.stderr.chars().chain(out.stdout.chars()).take(600).collect()
+        out.stderr
+            .chars()
+            .chain(out.stdout.chars())
+            .take(600)
+            .collect()
     };
     Ok((out.success && !out.timed_out, summary))
 }
@@ -163,7 +176,11 @@ pub fn commit_and_optional_pr(
         return (None, None, "git commit failed to spawn".into());
     };
     if !cm.success {
-        return (None, None, format!("git commit failed: {}", cm.stderr.trim()));
+        return (
+            None,
+            None,
+            format!("git commit failed: {}", cm.stderr.trim()),
+        );
     }
     let sha = run_command_with_timeout(
         &git,
@@ -212,19 +229,43 @@ mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let _ = run_command_with_timeout(&git, &["init"], root, &[], Duration::from_secs(10)).unwrap();
-        let _ = run_command_with_timeout(&git, &["config", "user.email", "test@specter.local"], root, &[], Duration::from_secs(10)).unwrap();
-        let _ = run_command_with_timeout(&git, &["config", "user.name", "Specter Test"], root, &[], Duration::from_secs(10)).unwrap();
+        let _ =
+            run_command_with_timeout(&git, &["init"], root, &[], Duration::from_secs(10)).unwrap();
+        let _ = run_command_with_timeout(
+            &git,
+            &["config", "user.email", "test@specter.local"],
+            root,
+            &[],
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        let _ = run_command_with_timeout(
+            &git,
+            &["config", "user.name", "Specter Test"],
+            root,
+            &[],
+            Duration::from_secs(10),
+        )
+        .unwrap();
         std::fs::write(root.join("README.md"), "# demo\n").unwrap();
-        let _ = run_command_with_timeout(&git, &["add", "."], root, &[], Duration::from_secs(10)).unwrap();
-        let _ = run_command_with_timeout(&git, &["commit", "-m", "init"], root, &[], Duration::from_secs(10)).unwrap();
+        let _ = run_command_with_timeout(&git, &["add", "."], root, &[], Duration::from_secs(10))
+            .unwrap();
+        let _ = run_command_with_timeout(
+            &git,
+            &["commit", "-m", "init"],
+            root,
+            &[],
+            Duration::from_secs(10),
+        )
+        .unwrap();
 
         let handle = create_isolated_worktree(root, "WO-001", "HEAD").expect("worktree created");
         assert!(handle.worktree_path.is_dir());
         assert_eq!(handle.branch_name, "specter/wo-wo-001");
 
         std::fs::write(handle.worktree_path.join("feature.txt"), "hello").unwrap();
-        let (sha, pr, note) = commit_and_optional_pr(&handle.worktree_path, "WO-001", "Add feature", false);
+        let (sha, pr, note) =
+            commit_and_optional_pr(&handle.worktree_path, "WO-001", "Add feature", false);
         assert!(sha.is_some(), "expected commit sha, note={note}");
         assert!(pr.is_none());
 

@@ -24,6 +24,10 @@ pub use recipes::{
     RecipeRunResult, RefactoringRecipe, builtin_refactoring_recipes, run_refactoring_recipe,
 };
 pub use repo_scan::{AnalyzerError, scan_repository};
+pub use scanner_bridge::{
+    NormalizedSecurityFinding, SecurityScanSuiteResult, ToolExecutionStatus,
+    run_local_security_scanners,
+};
 pub use score_types::{
     DimensionScores, Finding, HealthDimensions, NistCsfBreakdown, PqcFinding, QuickWin,
     RepoMetrics, ScoreComparison, ScoreRoadmap, SpecterScoreReport,
@@ -36,10 +40,6 @@ pub use sql_planner::{
     TableDef, plan_sql_migration,
 };
 pub use symbol_graph::{SymbolEdge, SymbolGraphReport, SymbolNode, analyze_symbol_graph};
-pub use scanner_bridge::{
-    NormalizedSecurityFinding, SecurityScanSuiteResult, ToolExecutionStatus,
-    run_local_security_scanners,
-};
 pub use toolchain::{
     AgentConfigStatus, DiscoveredTool, LocalToolchainReport, discover_local_toolchain, find_cli,
 };

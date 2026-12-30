@@ -15,16 +15,19 @@ use specter_core::{
 use specter_policy::{builtin_policy_packs, evaluate_policies};
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_policies() -> impl IntoResponse {
     Json(json!({ "packs": builtin_policy_packs() }))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn evaluate_raw_policy(Json(input): Json<Value>) -> Result<Json<Value>, ApiError> {
     let verdict = evaluate_policies(&builtin_policy_packs(), &input)
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(json!(verdict)))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_ledger(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -38,6 +41,7 @@ pub(crate) async fn list_ledger(
     Ok(Json(json!({ "entries": entries })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn verify_ledger(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -57,6 +61,7 @@ pub(crate) struct VerifyEnvelopeReq {
     expected_pubkey_hex: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn verify_envelope(Json(req): Json<VerifyEnvelopeReq>) -> Json<Value> {
     match verify_dsse_envelope(&req.envelope, req.expected_pubkey_hex.as_deref()) {
         Ok(stmt) => Json(json!({ "valid": true, "statement": stmt })),
@@ -72,6 +77,7 @@ pub(crate) struct RegisterPasskeyReq {
     label: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_passkeys(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -85,6 +91,7 @@ pub(crate) async fn list_passkeys(
     Ok(Json(json!({ "credentials": creds })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn register_passkey(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -126,6 +133,7 @@ pub(crate) struct CommitProvenanceReq {
     files_touched: Vec<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_commit_provenance(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -140,6 +148,7 @@ pub(crate) async fn list_commit_provenance(
     Ok(Json(json!({ "records": records })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn record_commit_provenance(
     headers: HeaderMap,
     State(state): State<AppState>,

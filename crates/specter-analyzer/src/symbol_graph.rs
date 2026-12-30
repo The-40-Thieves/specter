@@ -11,34 +11,52 @@ use tree_sitter::{Node, Parser};
 const MAX_FILES: usize = 400;
 const MAX_FILE_BYTES: u64 = 524_288;
 
+/// Definition discovered by the parser or supplied by a SCIP index.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymbolNode {
+    /// Graph identifier used to distinguish symbols that share a name.
     pub id: String,
     pub name: String,
     pub kind: String, // function | method | struct | class | trait | interface | scip_symbol
+    /// Source location used by clients for navigation.
     pub file: String,
     pub line: usize,
+    /// Distinct incoming neighbors, independent of call-site frequency.
     pub callers: usize,
+    /// Distinct outgoing neighbors in the inferred graph.
     pub callees: usize,
+    /// Estimated impact along reverse paths, including indirect callers.
     pub blast_radius: usize,
 }
 
+/// A deduplicated pair of symbol IDs. Repeated calls share an edge.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymbolEdge {
     pub from: String,
     pub to: String,
+    /// Distinguishes parser-inferred calls from index references.
     pub kind: String, // calls | scip_ref
 }
 
+/// Symbol-level analysis with separate samples for impact and dead-code review.
+/// Dynamic dispatch and external callers can be absent from the graph.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymbolGraphReport {
     pub repo_path: String,
+    /// Definition count before selecting the ranked sample.
     pub symbol_count: usize,
+    /// Unique edges before sampling. This can exceed the returned edge list.
     pub edge_count: usize,
+    /// Whether the optional SCIP JSON index contributed to this analysis.
     pub scip_imported: bool,
+    /// How many symbols the index reader reported.
     pub scip_symbols: usize,
+    /// Up to 50 symbols ranked by blast radius, breaking ties by caller count.
     pub top_symbols: Vec<SymbolNode>,
+    /// Up to 40 functions or methods with no known callers, excluding recognized
+    /// tests and entry points. Check for external uses before removing a candidate.
     pub dead_symbols: Vec<SymbolNode>,
+    /// Up to 200 edges. Endpoints can fall outside both symbol samples.
     pub edges: Vec<SymbolEdge>,
 }
 
@@ -142,6 +160,7 @@ fn extract_symbols(node: Node<'_>, src: &[u8], rel: &str, out: &mut Vec<RawSymbo
 }
 
 /// Optional SCIP JSON index ingestion (`index.scip.json` or `.specter/scip.json`).
+#[tracing::instrument(level = "debug", skip_all)]
 fn ingest_scip_json(root: &Path) -> (bool, Vec<RawSymbol>, Vec<SymbolEdge>) {
     let candidates = [
         root.join("index.scip.json"),
@@ -219,6 +238,7 @@ fn bfs_blast_radius(start: &str, rev: &BTreeMap<String, BTreeSet<String>>) -> us
 }
 
 /// Build a Tree-sitter symbol-level call graph (plus optional SCIP JSON ingestion).
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn analyze_symbol_graph(root: &Path) -> SymbolGraphReport {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut raw_syms: Vec<RawSymbol> = Vec::new();
@@ -313,6 +333,11 @@ pub fn analyze_symbol_graph(root: &Path) -> SymbolGraphReport {
     });
     let symbol_count = nodes.len();
     let edge_count = edges.len();
+    tracing::debug!(
+        symbol_count,
+        edge_count,
+        "Symbol graph size before sampling"
+    );
     nodes.truncate(50);
     edges.truncate(200);
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { extendedApi, type SectionCommentItem, type SnapshotItem, type WorkOrderItem } from "@/lib/api-extended";
+import * as extendedApi from "@/lib/api-extended";
 
 export function ProjectWorkOrdersPanel({ projectId, artifactId }: { projectId: string; artifactId?: string }) {
-  const [workOrders, setWorkOrders] = useState<WorkOrderItem[]>([]);
-  const [snapshots, setSnapshots] = useState<SnapshotItem[]>([]);
-  const [comments, setComments] = useState<SectionCommentItem[]>([]);
+  const [workOrders, setWorkOrders] = useState<extendedApi.WorkOrderItem[]>([]);
+  const [snapshots, setSnapshots] = useState<extendedApi.SnapshotItem[]>([]);
+  const [comments, setComments] = useState<extendedApi.SectionCommentItem[]>([]);
   const [layers, setLayers] = useState<string[][]>([]);
   const [woCode, setWoCode] = useState("WO-001");
   const [woTitle, setWoTitle] = useState("");

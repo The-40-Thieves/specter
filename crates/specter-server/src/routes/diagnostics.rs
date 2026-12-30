@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use specter_connectors::connector_catalog;
 use specter_core::veil::{VeilMode, veil_process};
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_veil_logs(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -31,6 +32,7 @@ pub(crate) struct VeilInspectReq {
     surface: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn inspect_veil(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -56,6 +58,7 @@ pub(crate) async fn inspect_veil(
     Ok(Json(json!({ "result": res })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_insights(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -69,6 +72,7 @@ pub(crate) async fn get_insights(
     Ok(Json(json!({ "insights": summary })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_connector_catalog() -> Json<Value> {
     Json(json!({ "connectors": connector_catalog() }))
 }
@@ -84,6 +88,7 @@ fn resolved_specter_exe() -> String {
     "specter".to_string()
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_ide_configs() -> Json<Value> {
     let exe = resolved_specter_exe();
     let base_url =

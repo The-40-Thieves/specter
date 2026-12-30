@@ -59,6 +59,7 @@ impl AuthConfig {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_jwks(&self, url: &str) -> Result<JwkSet, AuthError> {
         {
             let guard = self.jwks_cache.read().await;
@@ -136,6 +137,7 @@ pub fn authenticate(headers: &HeaderMap, cfg: &AuthConfig) -> Result<TenantConte
 }
 
 /// Full async authenticator supporting OIDC/JWKS (RS256/ES256) in addition to HS256 & personal mode.
+#[tracing::instrument(level = "trace", skip_all)]
 pub async fn authenticate_async(
     headers: &HeaderMap,
     cfg: &AuthConfig,

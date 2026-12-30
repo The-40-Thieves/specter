@@ -112,6 +112,7 @@ pub struct MigrationPlanOutput {
     pub checklist: Vec<String>,
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn plan_sql_migration(
     sql: &str,
     source_dialect: SqlDialectKind,

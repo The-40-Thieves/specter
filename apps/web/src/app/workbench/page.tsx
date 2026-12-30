@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
-import { enterpriseApi } from "@/lib/api-enterprise";
+import * as api from "@/lib/api";
+import * as enterpriseApi from "@/lib/api-enterprise";
 import { VmcpAndRecipesPanel } from "@/components/VmcpAndRecipesPanel";
 
 export default function WorkbenchPage() {
   const [projectId, setProjectId] = useState("");
   const [repoPath, setRepoPath] = useState(".");
-  const [scanResult, setScanResult] = useState<{ tools: Array<{ tool: string; status: string; findings_count: number; duration_ms: number; note: string }>; findings: Array<{ tool: string; rule_id: string; severity: string; file: string; line: number; message: string }> } | null>(null);
+  const [scanResult, setScanResult] = useState<enterpriseApi.CodeScan | null>(null);
   const [runner, setRunner] = useState("claude");
   const [story, setStory] = useState("WO-001");
   const [prompt, setPrompt] = useState("Audit auth middleware and add regression tests.");
@@ -19,7 +19,7 @@ export default function WorkbenchPage() {
   useEffect(() => {
     void api.listProjects().then((r) => {
       if (r.projects[0]) setProjectId(r.projects[0].id);
-    }).catch(() => {});
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load projects"));
   }, []);
 
   async function runScanners() {

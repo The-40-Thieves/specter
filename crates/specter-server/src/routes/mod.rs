@@ -18,6 +18,27 @@ use axum::{
     routing::{get, post},
 };
 
+/// Carry the request span onto the blocking pool, where the async task's
+/// thread-local trace context would otherwise be absent.
+/// Keep domain errors inside T so each route can choose the HTTP response.
+async fn run_blocking<T: Send + 'static>(
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, crate::ApiError> {
+    let parent = tracing::Span::current();
+    tokio::task::spawn_blocking(move || parent.in_scope(operation))
+        .await
+        .map_err(|err| {
+            tracing::error!(
+                panicked = err.is_panic(),
+                "Blocking operation did not complete"
+            );
+            crate::ApiError(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "Worker unavailable".into(),
+            )
+        })
+}
+
 pub(crate) fn api_router(state: AppState) -> Router {
     Router::new()
         // Health, OAuth 2.1 RFC 9728 metadata, Auth & Projects

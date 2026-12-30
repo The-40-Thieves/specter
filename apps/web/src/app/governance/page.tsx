@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type AuditEntry, type ChainReport, type PasskeyCredential } from "@/lib/api";
+import * as api from "@/lib/api";
 
 export default function GovernancePage() {
-  const [packs, setPacks] = useState<Array<{ name: string; package: string; version: string; sha256: string; rego_source: string }>>([]);
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [passkeys, setPasskeys] = useState<PasskeyCredential[]>([]);
-  const [report, setReport] = useState<ChainReport | null>(null);
+  const [packs, setPacks] = useState<api.PolicyPack[]>([]);
+  const [entries, setEntries] = useState<api.AuditEntry[]>([]);
+  const [passkeys, setPasskeys] = useState<api.PasskeyCredential[]>([]);
+  const [report, setReport] = useState<api.ChainReport | null>(null);
   const [credId, setCredId] = useState("");
   const [pubHex, setPubHex] = useState("");
   const [label, setLabel] = useState("");

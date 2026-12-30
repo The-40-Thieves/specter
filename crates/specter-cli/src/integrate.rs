@@ -66,6 +66,7 @@ fn resolved_skills_dir() -> String {
         .replace('\\', "/")
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_integrate_status() -> Result<()> {
     let report = discover_local_toolchain();
     println!("Specter Multi-Agent Integration Status");
@@ -300,6 +301,7 @@ fn should_apply(client: Option<&str>, name: &str) -> bool {
     }
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_integrate_apply(client: Option<&str>, dry_run: bool) -> Result<()> {
     let exe = resolved_exe();
     let apps_dir = resolved_apps_dir();

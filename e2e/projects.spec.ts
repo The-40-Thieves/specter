@@ -44,3 +44,36 @@ test("a failed submission keeps user edits for retry", async ({ page }) => {
   await expect(page.getByLabel("Slug")).toHaveValue("custom-slug");
   await expect(page.getByRole("button", { name: "Create Project" })).toBeEnabled();
 });
+
+test("HTTP metrics remain available during an inventory failure and can recover on refresh", async ({ page }) => {
+  await page.route("**/api/v1/tools/local", (route) =>
+    route.fulfill({ status: 503, json: { error: "Inventory offline" } }),
+  );
+  let unavailable = false;
+  await page.route("**/api/v1/metrics/json", (route) =>
+    unavailable
+      ? route.fulfill({
+          status: 502,
+          headers: { "x-request-id": "metrics-test", "access-control-expose-headers": "x-request-id" },
+          body: "Bad gateway",
+        })
+      : route.fulfill({ json: {
+          requests_total: 100, errors_total: 9, server_errors_total: 5, gateway_timeouts_total: 2,
+          latency_ms_sum: 1250, avg_latency_ms: 12.5, in_flight: 1, cancelled_total: 3,
+        } }),
+  );
+  await page.goto("/insights");
+  await expect(page.getByText(/Inventory offline/)).toBeVisible();
+  const panel = page.getByRole("region", { name: "HTTP activity" });
+  const refresh = panel.getByRole("button", { name: "Refresh metrics" });
+  await expect(panel.getByText("12.5 ms")).toBeVisible();
+  await expect(panel.getByRole("definition")).toHaveText(["100", "12.5 ms", "1", "3", "9", "5", "2"]);
+  unavailable = true;
+  await refresh.click();
+  await expect(panel.getByRole("alert")).toContainText("HTTP 502 (request metrics-test)");
+  await expect(panel.getByText("12.5 ms")).toHaveCount(0);
+  unavailable = false;
+  await refresh.click();
+  await expect(panel.getByText("12.5 ms")).toBeVisible();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});

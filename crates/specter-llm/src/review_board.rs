@@ -31,6 +31,7 @@ pub struct ReviewBoardReport {
 
 /// Evaluate `artifact_json` across 4 engineering personas and the Design-Time Security Agent.
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn run_review_board(stage: &str, artifact_json: &Value) -> ReviewBoardReport {
     let sec = evaluate_design_security(artifact_json);
     let text = serde_json::to_string(artifact_json)

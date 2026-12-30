@@ -35,6 +35,7 @@ impl SpecterMcpServer {
         serde_json::to_string_pretty(&report).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_discover_tools(&self) -> String {
         let report = discover_local_toolchain();
         serde_json::to_string_pretty(&report).unwrap_or_default()
@@ -51,17 +52,20 @@ impl SpecterMcpServer {
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_review_board(&self, p: ReviewBoardParams) -> String {
         let report = run_review_board(&p.stage, &p.artifact_json);
         serde_json::to_string_pretty(&report).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_veil_scan(&self, p: VeilScanParams) -> String {
         let mode = VeilMode::parse(p.mode.as_deref().unwrap_or("reversible"));
         let res = veil_process(&p.text, mode);
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_work_order(&self, p: WorkOrderToolParams) -> String {
         match p.action.as_str() {
             "prepare_commit" => {
@@ -150,6 +154,7 @@ impl SpecterMcpServer {
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_service_hub(&self, p: ServiceHubParams) -> String {
         let Ok(db) = self.require_db() else {
             return json!({ "ok": false, "error": "database not connected" }).to_string();
@@ -186,6 +191,7 @@ impl SpecterMcpServer {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_templates_frameworks(&self, p: TemplatesFrameworksParams) -> String {
         let mut templates = builtin_modernization_templates();
         if let Some(cat) = p.category {
@@ -200,6 +206,7 @@ impl SpecterMcpServer {
         .to_string()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_roadmap(&self, p: RoadmapToolParams) -> String {
         let Ok(db) = self.require_db() else {
             return json!({ "ok": false, "error": "database not connected" }).to_string();
@@ -279,6 +286,7 @@ impl SpecterMcpServer {
         serde_json::to_string_pretty(&report).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_run_recipe(&self, p: RunRecipeParams) -> String {
         let target = p.path.unwrap_or_else(|| ".".into());
         let valid_target = match validate_workspace_dir(Path::new(&target)) {
@@ -289,6 +297,7 @@ impl SpecterMcpServer {
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_attest_agent_decision(
         &self,
         p: AttestAgentDecisionParams,

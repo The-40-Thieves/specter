@@ -11,6 +11,7 @@ use specter_db::neon::dry_run_local_schema;
 use std::path::PathBuf;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_scans(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -31,6 +32,7 @@ pub(crate) struct RunScanReq {
     commit_sha: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_scan(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -39,7 +41,8 @@ pub(crate) async fn run_scan(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let report = scan_repository(&PathBuf::from(&req.path))
+    let report = super::run_blocking(move || scan_repository(&PathBuf::from(req.path)))
+        .await?
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
     tracing::info!(
         files = report.metrics.files_scanned,
@@ -88,6 +91,7 @@ pub(crate) async fn run_scan(
     ))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_db_plans(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -109,6 +113,7 @@ pub(crate) struct CreateDbPlanReq {
     mode: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_db_plan(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -142,6 +147,7 @@ pub(crate) async fn create_db_plan(
     ))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_db_dry_run(
     headers: HeaderMap,
     State(state): State<AppState>,

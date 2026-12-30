@@ -101,20 +101,18 @@ pub fn build_router(state: AppState) -> Router {
 fn build_cors_layer() -> CorsLayer {
     let raw = std::env::var("SPECTER_CORS_ORIGINS")
         .unwrap_or_else(|_| "http://127.0.0.1:3000,http://localhost:3000".into());
+    let layer = CorsLayer::new()
+        .allow_methods(Any)
+        .allow_headers(Any)
+        .expose_headers([axum::http::HeaderName::from_static("x-request-id")]);
     if raw.trim() == "*" {
-        return CorsLayer::new()
-            .allow_origin(Any)
-            .allow_methods(Any)
-            .allow_headers(Any);
+        return layer.allow_origin(Any);
     }
     let origins: Vec<axum::http::HeaderValue> = raw
         .split(',')
         .filter_map(|o| axum::http::HeaderValue::from_str(o.trim()).ok())
         .collect();
-    CorsLayer::new()
-        .allow_origin(origins)
-        .allow_methods(Any)
-        .allow_headers(Any)
+    layer.allow_origin(origins)
 }
 
 pub async fn run_server(addr: SocketAddr, state: AppState) -> Result<(), std::io::Error> {

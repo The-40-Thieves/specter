@@ -23,6 +23,7 @@ fn short_nonce() -> String {
     format!("{nanos:06x}").chars().take(6).collect()
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub async fn sync_github_or_dry_run(
     owner: &str,
     repo: &str,
@@ -47,6 +48,7 @@ pub async fn sync_github_or_dry_run(
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub async fn sync_linear_or_dry_run(
     team_id: &str,
     title: &str,
@@ -72,6 +74,7 @@ pub async fn sync_linear_or_dry_run(
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub async fn sync_jira_or_dry_run(
     project_key: &str,
     summary: &str,
@@ -97,6 +100,7 @@ pub async fn sync_jira_or_dry_run(
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub async fn sync_gitlab_or_dry_run(project_ref: &str) -> Result<SyncOutcome, ConnectorError> {
     let trimmed = project_ref.trim();
     let encoded = trimmed.replace('/', "%2F");
@@ -119,6 +123,7 @@ pub async fn sync_gitlab_or_dry_run(project_ref: &str) -> Result<SyncOutcome, Co
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub async fn notify_slack_or_dry_run(
     channel: &str,
     text: &str,

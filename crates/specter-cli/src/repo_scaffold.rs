@@ -54,6 +54,7 @@ fn backup_hook(path: &Path) -> Result<()> {
 }
 
 /// Scaffold BOM-free AI coding instruction files for 6 coding tools/editors.
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_integrate_init_repo(dir: &Path, force: bool) -> Result<()> {
     let cursor_mdc = format!(
         "---\ndescription: Specter security, modularity, and provenance rules\nalwaysApply: true\n---\n\n{CORE_INSTRUCTIONS}"
@@ -89,6 +90,7 @@ pub fn cmd_integrate_init_repo(dir: &Path, force: bool) -> Result<()> {
 }
 
 /// Scaffold `.specter/hooks/*.json` for Claude/Gemini/Copilot and install `.git/hooks/{pre-commit,post-commit}`.
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_integrate_hooks(dir: &Path, server_url: &str, force: bool) -> Result<()> {
     let hooks_dir = dir.join(".specter").join("hooks");
     let claude_hooks = json!({

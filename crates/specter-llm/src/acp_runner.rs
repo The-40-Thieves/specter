@@ -68,6 +68,7 @@ pub fn extract_acp_update_text(msg: &Value) -> Option<String> {
 }
 
 /// Execute a governed prompt through an ACP-compliant agent subprocess over stdio JSON-RPC.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     let exe = find_cli(&cfg.command)
         .ok_or_else(|| format!("ACP command '{}' not found on host", cfg.command))?;

@@ -29,6 +29,7 @@ pub(crate) struct CreateWorkOrderReq {
     acceptance_criteria: Option<Value>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_work_orders(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -43,6 +44,7 @@ pub(crate) async fn list_work_orders(
     Ok(Json(json!({ "work_orders": rows })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_work_order(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -83,6 +85,7 @@ pub(crate) struct UpdateWorkOrderStatusReq {
     commit_sha: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn update_work_order_status(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -106,6 +109,7 @@ pub(crate) async fn update_work_order_status(
     Ok(Json(json!({ "work_order": wo })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn batch_plan_work_orders(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -146,6 +150,7 @@ pub(crate) struct CreateSnapshotReq {
     semver: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_snapshots(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -160,6 +165,7 @@ pub(crate) async fn list_snapshots(
     Ok(Json(json!({ "snapshots": rows })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_snapshot(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -205,6 +211,7 @@ pub(crate) async fn create_snapshot(
     Ok((StatusCode::CREATED, Json(json!({ "snapshot": rec }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn fork_snapshot(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -246,6 +253,7 @@ pub(crate) struct CreateCommentReq {
     body: String,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_comments(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -260,6 +268,7 @@ pub(crate) async fn list_comments(
     Ok(Json(json!({ "comments": rows })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_comment(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -288,6 +297,7 @@ pub(crate) async fn create_comment(
     Ok((StatusCode::CREATED, Json(json!({ "comment": row }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn resolve_comment(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -308,6 +318,7 @@ pub(crate) struct ExportQuery {
     format: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn export_artifact(
     headers: HeaderMap,
     State(state): State<AppState>,

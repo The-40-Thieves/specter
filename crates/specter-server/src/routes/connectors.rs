@@ -15,6 +15,7 @@ use specter_connectors::{
 use specter_mcp::load_mcp_app_html;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_connectors(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -36,6 +37,7 @@ pub(crate) struct UpsertConnectorReq {
     enabled: Option<bool>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn upsert_connector(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -79,6 +81,7 @@ pub(crate) async fn upsert_connector(
     Ok(Json(json!(row)))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_external_links(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -99,6 +102,7 @@ pub(crate) struct SyncGitHubReq {
     repo: String,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn sync_github(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -134,6 +138,7 @@ pub(crate) struct SyncLinearReq {
     artifact_id: Option<Uuid>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn sync_linear(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -173,6 +178,7 @@ pub(crate) struct SyncJiraReq {
     artifact_id: Option<Uuid>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn sync_jira(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -209,6 +215,7 @@ pub(crate) struct SyncGitLabReq {
     project_ref: String,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn sync_gitlab(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -242,6 +249,7 @@ pub(crate) struct NotifySlackReq {
     text: String,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn notify_slack(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -269,6 +277,7 @@ pub(crate) async fn notify_slack(
     Ok(Json(json!({ "link": link })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn llm_status(State(state): State<AppState>) -> impl IntoResponse {
     Json(json!({
         "provider": state.llm.config().provider.as_str(),
@@ -277,6 +286,7 @@ pub(crate) async fn llm_status(State(state): State<AppState>) -> impl IntoRespon
     }))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn serve_mcp_app(Path(name): Path<String>) -> impl IntoResponse {
     let file = match name.as_str() {
         "pipeline-gate.html" | "pipeline-gate" => "pipeline-gate.html",
@@ -293,6 +303,7 @@ pub(crate) async fn serve_mcp_app(Path(name): Path<String>) -> impl IntoResponse
         .into_response()
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn webhook_github(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -320,6 +331,7 @@ pub(crate) async fn webhook_github(
     )
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn webhook_linear(
     headers: HeaderMap,
     State(state): State<AppState>,

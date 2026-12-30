@@ -19,6 +19,7 @@ use specter_policy::{builtin_policy_packs, evaluate_policies};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_artifacts(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -40,6 +41,7 @@ pub(crate) struct GenerateStageReq {
     upstream_artifact_id: Option<Uuid>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn generate_stage(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -106,6 +108,7 @@ pub(crate) async fn generate_stage(
     ))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_rtm(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -120,6 +123,7 @@ pub(crate) async fn list_rtm(
     Ok(Json(json!({ "links": links })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_app_context(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -141,6 +145,7 @@ pub(crate) async fn get_app_context(
     Ok(Json(json!(snap)))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_approvals(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -160,6 +165,7 @@ pub(crate) struct SelectOptionReq {
     option_id: String,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn select_option(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -176,6 +182,7 @@ pub(crate) async fn select_option(
     Ok(Json(json!(updated)))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn evaluate_artifact_policy(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -208,6 +215,7 @@ pub(crate) async fn evaluate_artifact_policy(
 }
 
 /// Issue a single-use WebAuthn HITL challenge bound to `(artifact_id, content_sha256)`.
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_gate_challenge(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -245,6 +253,7 @@ pub(crate) struct GateDecisionReq {
     passkey_assertion: Option<PasskeyAssertionPayload>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn decide_gate(
     headers: HeaderMap,
     State(state): State<AppState>,

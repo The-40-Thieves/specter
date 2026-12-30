@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Provider-agnostic BYOK LLM Router with secret redaction, provenance hashing, and deterministic mock fallback"
 
 [dependencies]
+tracing.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

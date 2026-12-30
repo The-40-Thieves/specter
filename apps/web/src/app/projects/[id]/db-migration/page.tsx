@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, type DbMigrationPlan } from "@/lib/api";
+import * as api from "@/lib/api";
 
 const SAMPLE_MSSQL = `CREATE TABLE Orders (
   OrderId UNIQUEIDENTIFIER PRIMARY KEY,
@@ -17,7 +17,7 @@ export default function DbMigrationPage() {
   const { id: projectId } = useParams<{ id: string }>();
   const [sql, setSql] = useState(SAMPLE_MSSQL);
   const [dialect, setDialect] = useState("mssql");
-  const [plans, setPlans] = useState<DbMigrationPlan[]>([]);
+  const [plans, setPlans] = useState<api.DbMigrationPlan[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

@@ -2528,6 +2528,7 @@ dependencies = [
  "sqlparser",
  "tempfile",
  "thiserror",
+ "tracing",
  "tree-sitter",
  "tree-sitter-go",
  "tree-sitter-javascript",
@@ -2570,6 +2571,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "tracing",
  "url",
 ]
 
@@ -2630,6 +2632,7 @@ dependencies = [
  "specter-jcs",
  "tempfile",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
@@ -2663,6 +2666,7 @@ dependencies = [
  "serde_json",
  "specter-jcs",
  "thiserror",
+ "tracing",
  "walkdir",
 ]
 

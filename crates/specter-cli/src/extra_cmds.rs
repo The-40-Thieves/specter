@@ -11,6 +11,7 @@ use specter_core::veil::{VeilMode, veil_process};
 use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
 use std::path::Path;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_tools_scan(format: &str) -> Result<()> {
     let report = discover_local_toolchain();
     if format == "json" {
@@ -63,6 +64,7 @@ pub fn cmd_security_scan(path: &Path, tools_csv: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_graph(path: &Path, format: &str) -> Result<()> {
     let report = analyze_knowledge_graph(path);
     if format == "json" {
@@ -96,6 +98,7 @@ pub fn cmd_graph(path: &Path, format: &str) -> Result<()> {
     Ok(())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_veil(file: &Path, mode_str: &str) -> Result<()> {
     let raw = std::fs::read_to_string(file)?;
     let mode = VeilMode::parse(mode_str);
@@ -113,6 +116,7 @@ pub fn cmd_veil(file: &Path, mode_str: &str) -> Result<()> {
     Ok(())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_review_board(artifact_json: &Path) -> Result<()> {
     let raw = std::fs::read_to_string(artifact_json)?;
     let val: serde_json::Value = serde_json::from_str(&raw)?;
@@ -125,6 +129,7 @@ pub fn cmd_review_board(artifact_json: &Path) -> Result<()> {
     Ok(())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_symbols(path: &Path, format: &str) -> Result<()> {
     let report = analyze_symbol_graph(path);
     if format == "json" {
@@ -148,6 +153,7 @@ pub fn cmd_symbols(path: &Path, format: &str) -> Result<()> {
     Ok(())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_recipes_list() -> Result<()> {
     let recipes = builtin_refactoring_recipes();
     println!(
@@ -164,6 +170,7 @@ pub fn cmd_recipes_list() -> Result<()> {
     Ok(())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_recipes_run(recipe_id: &str, path: &Path, execute: bool) -> Result<()> {
     let res = run_refactoring_recipe(path, recipe_id, !execute);
     println!("{}", serde_json::to_string_pretty(&res)?);
@@ -171,6 +178,7 @@ pub fn cmd_recipes_run(recipe_id: &str, path: &Path, execute: bool) -> Result<()
 }
 
 #[allow(clippy::too_many_arguments)]
+#[tracing::instrument(level = "trace", skip_all)]
 pub fn cmd_agent_run(
     runner: &str,
     story_code: &str,

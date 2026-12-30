@@ -43,6 +43,7 @@ pub(crate) fn self_tools_list() -> Value {
 }
 
 /// Execute a built-in `"specter-self"` vMCP tool call deterministically.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn call_self_tool(tool_name: &str, args: &Value) -> Result<Value, String> {
     match tool_name {
         "veil_scan" => {
@@ -67,6 +68,7 @@ pub(crate) fn call_self_tool(tool_name: &str, args: &Value) -> Result<Value, Str
 }
 
 /// Forward a JSON-RPC request (`tools/list` or `tools/call`) to an external HTTP MCP server.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn call_http_mcp(
     endpoint: &str,
     method: &str,
@@ -99,6 +101,7 @@ pub(crate) async fn call_http_mcp(
 }
 
 /// Forward a single bounded `tools/list` probe to a registered stdio MCP binary.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn probe_stdio_mcp(
     command_line: &str,
     method: &str,
@@ -128,6 +131,7 @@ pub(crate) fn probe_stdio_mcp(
 
 /// Sign an `agent-decision/v0.1` DSSE attestation and wrap it in a TransparencyBundle.
 #[allow(clippy::too_many_arguments)]
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn attest_vmcp_decision(
     signer: &Ed25519Signer,
     ctx: &TenantContext,

@@ -1,26 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  enterpriseApi,
-  type AgentConfigStatus,
-  type ConnectorCatalogItem,
-  type EcosystemTemplateConfig,
-  type IdeClientConfig,
-} from "@/lib/api-enterprise";
-import { extendedApi } from "@/lib/api-extended";
+import * as enterpriseApi from "@/lib/api-enterprise";
+import * as extendedApi from "@/lib/api-extended";
 import { IdeConnectPanel } from "@/components/IdeConnectPanel";
 
 export default function IntegrationsPage() {
-  const [connectors, setConnectors] = useState<ConnectorCatalogItem[]>([]);
+  const [connectors, setConnectors] = useState<enterpriseApi.ConnectorCatalogItem[]>([]);
   const [serverExe, setServerExe] = useState("");
   const [remoteMcpUrl, setRemoteMcpUrl] = useState("");
-  const [ideClients, setIdeClients] = useState<IdeClientConfig[]>([]);
-  const [ecosystemTemplates, setEcosystemTemplates] = useState<EcosystemTemplateConfig[]>([]);
-  const [statuses, setStatuses] = useState<AgentConfigStatus[]>([]);
-  const [mcpCatalog, setMcpCatalog] = useState<Array<{ id: string; slug: string; name: string; transport: string; endpoint_or_cmd: string }>>([]);
-  const [a2aAgents, setA2aAgents] = useState<Array<{ id: string; slug: string; name: string; agent_card_url: string; protocol_version: string }>>([]);
-  const [runs, setRuns] = useState<Array<{ id: string; runner: string; status: string; branch_name: string | null; duration_ms: number }>>([]);
+  const [ideClients, setIdeClients] = useState<enterpriseApi.IdeClientConfig[]>([]);
+  const [ecosystemTemplates, setEcosystemTemplates] = useState<enterpriseApi.EcosystemTemplateConfig[]>([]);
+  const [statuses, setStatuses] = useState<enterpriseApi.AgentConfigStatus[]>([]);
+  const [mcpCatalog, setMcpCatalog] = useState<extendedApi.McpCatalogEntry[]>([]);
+  const [a2aAgents, setA2aAgents] = useState<extendedApi.A2aAgent[]>([]);
+  const [runs, setRuns] = useState<enterpriseApi.AgentRun[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

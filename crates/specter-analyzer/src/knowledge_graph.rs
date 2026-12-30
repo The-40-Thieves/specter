@@ -12,46 +12,70 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+/// A file ranked in the repository dependency graph.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphNode {
+    /// Join key for edge endpoints. Use the full ID when labels collide.
     pub id: String,
     pub label: String,
     pub kind: String, // file | endpoint | module
+    /// Physical lines in the file at analysis time.
     pub loc: usize,
+    /// Relative importance in the inferred import graph, rounded to four decimals.
     pub pagerank: f32,
+    /// Estimate of the files reachable by following reverse dependencies.
     pub blast_radius: usize,
+    /// Sum of incoming and outgoing degrees before sampling.
     pub degree: usize,
 }
 
+/// A relation between two graph IDs. Interpret weight according to relation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphEdge {
     pub from: String,
     pub to: String,
     pub relation: String, // imports | similar_to | file_changes_with
+    /// Unit weight for imports, similarity for clones or a shared commit count.
     pub weight: f32,
 }
 
+/// Result for one architectural check over the analyzed file set.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchitectureRuleResult {
+    /// Stable identifier for matching checks across runs.
     pub rule_id: String,
     pub name: String,
+    /// Gate on this field when a warning and a failure require different handling.
     pub status: String, // pass | warn | fail
+    /// Number of matches before limiting the example list.
     pub count: usize,
+    /// Up to five matches for display. Use count to size the remediation work.
     pub examples: Vec<String>,
 }
 
+/// Ranked file view plus rule results from the underlying graph.
+/// An edge can reference a file outside the ranked node sample.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KnowledgeGraphReport {
     pub repo_path: String,
+    /// All analyzed files, including those outside the ranked sample.
     pub node_count: usize,
+    /// Number of edges returned after truncation. The pre-sampling count
+    /// is available in the analyzer debug event.
     pub edge_count: usize,
+    /// Up to 60 files ordered by descending PageRank.
     pub top_nodes: Vec<GraphNode>,
+    /// Up to 200 graph edges for display.
     pub edges: Vec<GraphEdge>,
+    /// Rule evaluation precedes truncation of nodes and edges.
     pub architecture_rules: Vec<ArchitectureRuleResult>,
+    /// Similarity candidates for review, separate from import edges.
     pub clones: Vec<GraphEdge>,
+    /// File pairs inferred from shared commits when Git history is available.
     pub co_changes: Vec<GraphEdge>,
 }
 
+/// File-level change reported by Git relative to the selected base.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SemanticDiffEntry {
     pub status: String,
@@ -88,6 +112,7 @@ fn route_referenced(route: &str, requests: &BTreeSet<String>) -> bool {
 }
 
 /// Build the repository Code Knowledge Graph and evaluate 6 Architecture Rules.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut files: BTreeMap<String, String> = BTreeMap::new();
@@ -277,6 +302,11 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
         ),
     ];
 
+    tracing::debug!(
+        nodes = nodes.len(),
+        edges = edges.len(),
+        "Graph size before sampling"
+    );
     edges.truncate(200);
     nodes.truncate(60);
     KnowledgeGraphReport {
@@ -291,6 +321,7 @@ pub fn analyze_knowledge_graph(root: &Path) -> KnowledgeGraphReport {
     }
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 fn compute_pagerank(adj: &BTreeMap<String, BTreeSet<String>>) -> HashMap<String, f32> {
     let n = adj.len();
     if n == 0 {
@@ -321,6 +352,7 @@ fn compute_pagerank(adj: &BTreeMap<String, BTreeSet<String>>) -> HashMap<String,
     pr
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 fn compute_blast_radius(rev: &BTreeMap<String, BTreeSet<String>>) -> HashMap<String, usize> {
     let mut out = HashMap::new();
     for start in rev.keys() {
@@ -341,6 +373,7 @@ fn compute_blast_radius(rev: &BTreeMap<String, BTreeSet<String>>) -> HashMap<Str
     out
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 fn detect_cycles(adj: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
     let mut cycles = Vec::new();
     let mut state: HashMap<&str, u8> = HashMap::new(); // 0=unvisited,1=visiting,2=done
@@ -373,6 +406,7 @@ fn detect_cycles(adj: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
     cycles
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 fn detect_clones(files: &BTreeMap<String, String>) -> Vec<GraphEdge> {
     let sigs: Vec<(&String, HashSet<u64>)> = files
         .iter()
@@ -421,6 +455,7 @@ fn detect_clones(files: &BTreeMap<String, String>) -> Vec<GraphEdge> {
     clones
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 fn detect_git_co_changes(repo: &Path) -> Vec<GraphEdge> {
     let Some(git_exe) = find_cli("git") else {
         return Vec::new();
@@ -477,6 +512,7 @@ fn detect_git_co_changes(repo: &Path) -> Vec<GraphEdge> {
 }
 
 /// Returns git changed files against `base_ref` (read-only).
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn semantic_diff(repo: &Path, base_ref: &str) -> Vec<SemanticDiffEntry> {
     let Some(git_exe) = find_cli("git") else {
         return Vec::new();

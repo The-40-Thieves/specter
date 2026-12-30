@@ -32,6 +32,7 @@ pub(crate) struct CreateServiceReq {
     monthly_cost_usd: Option<f64>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_services(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -45,6 +46,7 @@ pub(crate) async fn list_services(
     Ok(Json(json!({ "services": services })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_service(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -82,6 +84,7 @@ pub(crate) struct InfraBlueprintReq {
     memory_gb: Option<f64>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_infra_blueprint_plan(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -119,6 +122,7 @@ pub(crate) async fn create_infra_blueprint_plan(
     Ok((StatusCode::CREATED, Json(json!({ "session": session }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_teams(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -139,6 +143,7 @@ pub(crate) struct CreateTeamReq {
     description: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_team(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -159,6 +164,7 @@ pub(crate) async fn create_team(
     Ok((StatusCode::CREATED, Json(json!({ "team": team }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_roadmaps(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -179,6 +185,7 @@ pub(crate) struct CreateRoadmapReq {
     description: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_roadmap(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -200,6 +207,7 @@ pub(crate) async fn create_roadmap(
     Ok((StatusCode::CREATED, Json(json!({ "roadmap": rm }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_roadmap_items(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -222,6 +230,7 @@ pub(crate) struct CreateRoadmapItemReq {
     intent_stub: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_roadmap_item(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -251,6 +260,7 @@ pub(crate) async fn create_roadmap_item(
     Ok((StatusCode::CREATED, Json(json!({ "item": item }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_kb(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -273,6 +283,7 @@ pub(crate) struct CreateKbReq {
     folder: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_kb(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -318,6 +329,7 @@ pub(crate) async fn create_kb(
     ))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_templates(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -333,6 +345,7 @@ pub(crate) async fn list_templates(
     ))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_frameworks(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -356,6 +369,7 @@ pub(crate) async fn list_frameworks(
     })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_custom_policies(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -379,6 +393,7 @@ pub(crate) struct CreateCustomPolicyReq {
     rego_source: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_custom_policy(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -405,6 +420,7 @@ pub(crate) async fn create_custom_policy(
     Ok((StatusCode::CREATED, Json(json!({ "policy": row }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_custom_stages(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -429,6 +445,7 @@ pub(crate) struct CreateCustomStageReq {
     requires_approval: Option<bool>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_custom_stage(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -460,6 +477,7 @@ pub(crate) async fn create_custom_stage(
     Ok((StatusCode::CREATED, Json(json!({ "stage": row }))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_mcp_catalog(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -473,6 +491,7 @@ pub(crate) async fn list_mcp_catalog(
     Ok(Json(json!({ "entries": entries })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_a2a_agents(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -486,6 +505,7 @@ pub(crate) async fn list_a2a_agents(
     Ok(Json(json!({ "agents": agents })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_agent_runs(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -499,6 +519,7 @@ pub(crate) async fn list_agent_runs(
     Ok(Json(json!({ "runs": runs })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_tenant_settings(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -519,6 +540,7 @@ pub(crate) struct UpdateTenantSettingsReq {
     feature_flags_json: Value,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn update_tenant_settings(
     headers: HeaderMap,
     State(state): State<AppState>,

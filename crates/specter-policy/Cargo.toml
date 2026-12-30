@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Embedded Regorus (OPA Rego v1) Policy-as-Code gate engine for Specter"
 
 [dependencies]
+tracing.workspace = true
 regorus.workspace = true
 serde.workspace = true
 serde_json.workspace = true

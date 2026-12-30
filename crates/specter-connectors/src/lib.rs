@@ -113,6 +113,7 @@ impl GitHubClient {
         Self::new(token).ok()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_repo(
         &self,
         owner: &str,
@@ -173,6 +174,7 @@ impl LinearClient {
         Self::new(key).ok()
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_issue(
         &self,
         team_id: &str,

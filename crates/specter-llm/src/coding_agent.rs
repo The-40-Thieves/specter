@@ -69,6 +69,7 @@ pub struct WorkOrderBatchNode {
 
 /// Compute topological execution layers for Sequential vs Parallel batch runs.
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn compute_batch_execution_layers(items: &[WorkOrderBatchNode]) -> Vec<Vec<String>> {
     let mut remaining: BTreeMap<String, HashSet<String>> = items
         .iter()
@@ -178,6 +179,7 @@ fn configured_timeout() -> Duration {
 
 /// Dispatch a governed Work Order task to a CLI harness or native ACP JSON-RPC agent.
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all, fields(dry_run = req.dry_run))]
 pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
     let start = Instant::now();
     let safe_story = req.story_code.trim().to_ascii_uppercase().replace(' ', "-");

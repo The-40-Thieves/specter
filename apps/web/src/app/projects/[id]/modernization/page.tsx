@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, type RepoScan } from "@/lib/api";
-import { extendedApi } from "@/lib/api-extended";
+import * as api from "@/lib/api";
+import * as extendedApi from "@/lib/api-extended";
 
 export default function ModernizationPage() {
   const { id: projectId } = useParams<{ id: string }>();
   const [scanPath, setScanPath] = useState("E:\\Projects\\specter");
-  const [scans, setScans] = useState<RepoScan[]>([]);
+  const [scans, setScans] = useState<api.RepoScan[]>([]);
   const [deltaMsg, setDeltaMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

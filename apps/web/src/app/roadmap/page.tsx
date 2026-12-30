@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { enterpriseApi } from "@/lib/api-enterprise";
-import { extendedApi } from "@/lib/api-extended";
+import * as enterpriseApi from "@/lib/api-enterprise";
+import * as extendedApi from "@/lib/api-extended";
 
 export default function RoadmapPage() {
-  const [roadmaps, setRoadmaps] = useState<Array<{ id: string; name: string; year: number; description: string }>>([]);
+  const [roadmaps, setRoadmaps] = useState<enterpriseApi.Roadmap[]>([]);
   const [activeId, setActiveId] = useState<string>("");
-  const [items, setItems] = useState<Array<{ id: string; title: string; quarter: string; status: string; epic_code: string; intent_stub: string }>>([]);
+  const [items, setItems] = useState<enterpriseApi.RoadmapItem[]>([]);
   const [rmName, setRmName] = useState("");
   const [itemTitle, setItemTitle] = useState("");
   const [quarter, setQuarter] = useState("Q1");
@@ -25,7 +25,7 @@ export default function RoadmapPage() {
   useEffect(() => { void loadRoadmaps(); }, []);
   useEffect(() => {
     if (!activeId) return;
-    void enterpriseApi.listRoadmapItems(activeId).then((r) => setItems(r.items)).catch(() => {});
+    void enterpriseApi.listRoadmapItems(activeId).then((r) => setItems(r.items)).catch((e) => setError(e instanceof Error ? e.message : "Failed to load roadmap items"));
   }, [activeId]);
 
   async function addRoadmap(e: React.FormEvent) {

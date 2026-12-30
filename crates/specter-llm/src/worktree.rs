@@ -37,6 +37,7 @@ fn sanitize_slug(story_code: &str) -> Result<String, String> {
 
 /// Create an isolated Git worktree at `<repo>/.specter/worktrees/<slug>` on branch `specter/wo-<slug>`,
 /// validating that `repo_root` stays strictly within `allowed_roots`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn create_isolated_worktree_within(
     repo_root: &Path,
     allowed_roots: &[PathBuf],
@@ -143,6 +144,7 @@ pub fn create_isolated_worktree(
 }
 
 /// Force-remove an isolated worktree and prune stale Git worktree metadata.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn remove_isolated_worktree(handle: &WorktreeHandle) {
     let Some(git) = find_cli("git") else {
         return;
@@ -170,6 +172,7 @@ pub fn remove_isolated_worktree(handle: &WorktreeHandle) {
 }
 
 /// Execute a verification command inside the isolated worktree with a 120s timeout.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn run_verify_in_worktree(
     worktree_path: &Path,
     cmd: &[String],
@@ -203,6 +206,7 @@ pub fn run_verify_in_worktree(
 
 /// Stage changes in `worktree_path`, commit with `[STORY] title`, and optionally open a PR via `gh`.
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn commit_and_optional_pr(
     worktree_path: &Path,
     story_code: &str,

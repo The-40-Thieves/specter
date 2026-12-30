@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { enterpriseApi } from "@/lib/api-enterprise";
-import { extendedApi } from "@/lib/api-extended";
+import * as enterpriseApi from "@/lib/api-enterprise";
+import * as extendedApi from "@/lib/api-extended";
 
 export function AdminGovernancePanels() {
-  const [kbDocs, setKbDocs] = useState<Array<{ id: string; title: string; priority: string; stage_scope: string; folder: string }>>([]);
-  const [stages, setStages] = useState<Array<{ id: string; slug: string; name: string; position_after: string; requires_approval: boolean }>>([]);
-  const [policies, setPolicies] = useState<Array<{ id: string; name: string; category: string; framework: string; stage_scope: string; enabled: boolean }>>([]);
-  const [teams, setTeams] = useState<Array<{ id: string; slug: string; name: string; description: string }>>([]);
+  const [kbDocs, setKbDocs] = useState<enterpriseApi.KbDocument[]>([]);
+  const [stages, setStages] = useState<enterpriseApi.CustomStage[]>([]);
+  const [policies, setPolicies] = useState<extendedApi.CustomPolicy[]>([]);
+  const [teams, setTeams] = useState<enterpriseApi.Team[]>([]);
   const [tier, setTier] = useState("standard");
   const [flags, setFlags] = useState<Record<string, boolean>>({});
 

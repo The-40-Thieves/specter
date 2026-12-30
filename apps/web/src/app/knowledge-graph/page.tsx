@@ -1,31 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
-import { enterpriseApi, type KnowledgeGraphReport } from "@/lib/api-enterprise";
-import { extendedApi } from "@/lib/api-extended";
-
-type SymbolSummary = {
-  symbol_count: number;
-  edge_count: number;
-  scip_imported: boolean;
-  scip_symbols: number;
-  top_symbols: Array<{ id: string; name: string; kind: string; file: string; line: number; callers: number; callees: number; blast_radius: number }>;
-  dead_symbols: Array<{ id: string; name: string; kind: string; file: string; line: number }>;
-};
+import * as api from "@/lib/api";
+import * as enterpriseApi from "@/lib/api-enterprise";
+import * as extendedApi from "@/lib/api-extended";
 
 export default function KnowledgeGraphPage() {
   const [projectId, setProjectId] = useState("");
   const [repoPath, setRepoPath] = useState(".");
-  const [graph, setGraph] = useState<KnowledgeGraphReport | null>(null);
-  const [symbols, setSymbols] = useState<SymbolSummary | null>(null);
+  const [graph, setGraph] = useState<enterpriseApi.KnowledgeGraphReport | null>(null);
+  const [symbols, setSymbols] = useState<extendedApi.SymbolSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     void api.listProjects().then((res) => {
       if (res.projects[0]) setProjectId(res.projects[0].id);
-    }).catch(() => {});
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load projects"));
   }, []);
 
   async function analyze() {

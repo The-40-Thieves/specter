@@ -78,6 +78,11 @@ pub(crate) fn should_skip_rel(rel: &str) -> bool {
 }
 
 /// Walk `root` with gitignore awareness, returning `(abs_path, posix_rel, lang)` and whether a lockfile exists.
+#[tracing::instrument(
+    level = "debug",
+    skip_all,
+    fields(max_files, max_file_bytes, include_hidden)
+)]
 pub(crate) fn walk_source_files(
     root: &Path,
     max_files: usize,

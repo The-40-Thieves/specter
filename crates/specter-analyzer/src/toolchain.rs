@@ -169,6 +169,7 @@ const KNOWN_TOOLS: &[(&str, &str, &str)] = &[
 
 /// Performs a strictly read-only inventory of local CLIs and agent config presence.
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn discover_local_toolchain() -> LocalToolchainReport {
     let mut by_cat: BTreeMap<String, Vec<DiscoveredTool>> = BTreeMap::new();
     let mut total_found = 0usize;
@@ -256,6 +257,7 @@ fn validate_agent_config(path: &Path, raw_bytes: &[u8]) -> (bool, Option<String>
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 fn check_agent_config_statuses() -> Vec<AgentConfigStatus> {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))

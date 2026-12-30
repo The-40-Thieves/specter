@@ -63,6 +63,7 @@ pub const MCP_APP_MIME: &str = "text/html;profile=mcp-app";
 
 /// Load an MCP App single-file HTML bundle from `apps/mcp-apps/dist/` (or `SPECTER_MCP_APPS_DIR`).
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn load_mcp_app_html(filename: &str) -> String {
     let mut candidates = Vec::new();
     if let Ok(dir) = std::env::var("SPECTER_MCP_APPS_DIR") {
@@ -255,6 +256,7 @@ impl SpecterMcpServer {
     #[tool(
         description = "Evaluate a JSON spec or scan payload against embedded Regorus (OPA Rego v1) policy packs."
     )]
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn specter_policy_evaluate(
         &self,
         Parameters(p): Parameters<PolicyEvaluateParams>,
@@ -268,6 +270,7 @@ impl SpecterMcpServer {
     #[tool(
         description = "Parse multi-dialect SQL DDL and generate a PostgreSQL 17 migration plan with risks and rollback DDL."
     )]
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn specter_plan_db_migration(
         &self,
         Parameters(p): Parameters<PlanDbMigrationParams>,
@@ -280,6 +283,7 @@ impl SpecterMcpServer {
     }
 
     #[tool(description = "Verify an Ed25519-signed in-toto v1 DSSE provenance envelope offline.")]
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn specter_verify_provenance(
         &self,
         Parameters(p): Parameters<VerifyEnvelopeParams>,
@@ -298,6 +302,7 @@ impl SpecterMcpServer {
     }
 
     #[tool(description = "Create a new multi-tenant project inside Specter.")]
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn specter_create_project(
         &self,
         Parameters(p): Parameters<CreateProjectParams>,
@@ -346,6 +351,7 @@ impl SpecterMcpServer {
     #[tool(
         description = "Compile and return the canonical SHA-256 App Context snapshot for a project."
     )]
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn specter_get_app_context(&self, Parameters(p): Parameters<ProjectIdParams>) -> String {
         let db = match self.require_db() {
             Ok(d) => d,

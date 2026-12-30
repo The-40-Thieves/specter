@@ -125,7 +125,19 @@ export RUST_LOG=info,specter_server::metrics=debug,specter_db=debug,specter_mcp=
 specter serve
 ```
 
-Logs go to stderr. Span close events report busy and idle time. Idle time includes time waiting for asynchronous work. Look for `begin_tenant_tx` inside a database operation to distinguish transaction setup from the rest of the call. The new database and MCP tool spans omit arguments and results. Remove the debug filters to return to normal log volume.
+Logs go to stderr. Span close events report busy and idle time. Idle time includes time waiting for asynchronous work. Look for `begin_tenant_tx` inside a database operation to distinguish transaction setup from the rest of the call. Remove the debug filters to return to normal log volume.
+
+Keep `specter_server::metrics=debug` for request correlation and append the relevant filter to `RUST_LOG`. The web client includes the response request ID in HTTP errors when available.
+
+| Filter | What to look for |
+|---|---|
+| `specter_server::routes=trace` | Handler duration within the matched HTTP route. Analysis workers inherit the request span. |
+| `specter_analyzer=debug` | Scan candidates, skipped reads, file limits and graph sizes before sampling. |
+| `specter_llm=debug` | Provider, stage, token counts and timing per generation attempt. Failover warnings identify when the router resorts to mock output. |
+| `specter_policy=debug` | Counts of unique violations and warnings. A query error identifies the zero-based pack index and rule. Treat the corresponding verdict as incomplete. |
+| `specter_connectors=debug` | Outbound operation durations without recording arguments or response bodies in spans. |
+
+Open **Insights → HTTP activity** and select **Refresh metrics** to sample the current API process. Counters reset on restart and can differ between replicas. The mean latency uses completed requests since startup. Use the request ID in the logs to investigate individual outliers.
 
 The API exposes Prometheus metrics at `/metrics` and JSON at `/api/v1/metrics/json`. Prometheus adds the prefix `specter_http_` to these names.
 

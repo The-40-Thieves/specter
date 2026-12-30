@@ -5,15 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ProjectWorkOrdersPanel } from "@/components/ProjectWorkOrdersPanel";
 import { StageArtifactPanel } from "@/components/StageArtifactPanel";
-import { extendedApi } from "@/lib/api-extended";
-import {
-  api,
-  type Artifact,
-  type CommitProvenance,
-  type ExternalLinkItem,
-  type PolicyVerdict,
-  type Project,
-} from "@/lib/api";
+import * as extendedApi from "@/lib/api-extended";
+import * as api from "@/lib/api";
 
 const STAGES = [
   "assessment",
@@ -32,19 +25,19 @@ export default function ProjectPipelinePage() {
   const params = useParams<{ id: string }>();
   const projectId = params.id;
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [project, setProject] = useState<api.Project | null>(null);
+  const [artifacts, setArtifacts] = useState<api.Artifact[]>([]);
   const [activeStage, setActiveStage] = useState<string>("intent");
   const [prompt, setPrompt] = useState("");
   const [selectedOption, setSelectedOption] = useState("");
   const [rationale, setRationale] = useState("");
-  const [verdict, setVerdict] = useState<PolicyVerdict | null>(null);
+  const [verdict, setVerdict] = useState<api.PolicyVerdict | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [contextSnap, setContextSnap] = useState<{ snapshot_sha256: string; markdown: string } | null>(null);
-  const [commits, setCommits] = useState<CommitProvenance[]>([]);
-  const [extLinks, setExtLinks] = useState<ExternalLinkItem[]>([]);
+  const [contextSnap, setContextSnap] = useState<api.AppContext | null>(null);
+  const [commits, setCommits] = useState<api.CommitProvenance[]>([]);
+  const [extLinks, setExtLinks] = useState<api.ExternalLinkItem[]>([]);
   const [storyId, setStoryId] = useState("SPEC-001");
   const [agentName, setAgentName] = useState("antigravity");
   const [sessionId, setSessionId] = useState("");

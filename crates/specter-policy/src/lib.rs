@@ -22,12 +22,15 @@ pub enum PolicyError {
     Io(#[from] std::io::Error),
 }
 
+/// Named Rego module with a content digest computed at construction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PolicyPack {
     pub name: String,
+    /// Query prefix used to look up the deny and warn rules.
     pub package: String,
     pub version: String,
     pub rego_source: String,
+    /// Digest of the source bytes, including whitespace.
     pub sha256: String,
 }
 
@@ -51,13 +54,21 @@ impl PolicyPack {
     }
 }
 
+/// Collected findings and the identifiers needed to reproduce the evaluation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PolicyVerdict {
+    /// True when the collected violation set is empty. Query failures are logged
+    /// separately and can leave this set incomplete.
     pub passed: bool,
+    /// Names in evaluation order, matching the pack indices in diagnostics.
     pub pack_names: Vec<String>,
+    /// Canonical digest of the ordered pack names and their source hashes.
     pub pack_bundle_sha256: String,
+    /// Canonical digest of the supplied JSON input.
     pub input_sha256: String,
+    /// Unique deny messages in sorted order.
     pub violations: Vec<String>,
+    /// Unique advisory messages. These do not affect the pass flag.
     pub warnings: Vec<String>,
 }
 
@@ -93,6 +104,7 @@ pub fn builtin_policy_packs() -> Vec<PolicyPack> {
 }
 
 /// Load custom `.rego` policy packs from a directory.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn load_policy_packs_from_dir(dir: &Path) -> Result<Vec<PolicyPack>, PolicyError> {
     let mut packs = Vec::new();
     for entry in walkdir::WalkDir::new(dir)
@@ -122,6 +134,7 @@ pub fn load_policy_packs_from_dir(dir: &Path) -> Result<Vec<PolicyPack>, PolicyE
 }
 
 /// Evaluates `input` against the selected `packs` using embedded Regorus (OPA Rego v1).
+#[tracing::instrument(level = "debug", skip_all, fields(pack_count = packs.len()))]
 pub fn evaluate_policies(
     packs: &[PolicyPack],
     input: &Value,
@@ -146,14 +159,17 @@ pub fn evaluate_policies(
     let mut violations = Vec::new();
     let mut warnings = Vec::new();
 
-    for pack in packs {
-        let deny_query = format!("{}.deny", pack.package);
-        if let Ok(results) = engine.eval_query(deny_query, false) {
-            extract_strings_from_results(&results, &mut violations);
-        }
-        let warn_query = format!("{}.warn", pack.package);
-        if let Ok(results) = engine.eval_query(warn_query, false) {
-            extract_strings_from_results(&results, &mut warnings);
+    for (index, pack) in packs.iter().enumerate() {
+        for (rule, output) in [("deny", &mut violations), ("warn", &mut warnings)] {
+            match engine.eval_query(format!("{}.{rule}", pack.package), false) {
+                Ok(results) => extract_strings_from_results(&results, output),
+                // Engine errors may contain policy source or fragments of the input.
+                Err(_) => tracing::error!(
+                    pack_index = index,
+                    rule,
+                    "Policy query failed, results incomplete"
+                ),
+            }
         }
     }
 
@@ -161,6 +177,11 @@ pub fn evaluate_policies(
     violations.dedup();
     warnings.sort();
     warnings.dedup();
+    tracing::debug!(
+        violations = violations.len(),
+        warnings = warnings.len(),
+        "Collected policy findings"
+    );
 
     let pack_bundle_sha256 = canonical_sha256_hex(&json!(pack_hashes))?;
     let input_sha256 = canonical_sha256_hex(input)?;

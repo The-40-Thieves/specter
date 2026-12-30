@@ -25,6 +25,7 @@ use specter_core::{
 use std::path::PathBuf;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_vmcp_servers(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -61,6 +62,7 @@ pub(crate) struct VmcpToolsReq {
     server_slug: String,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_vmcp_tools(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -89,9 +91,8 @@ pub(crate) async fn list_vmcp_tools(
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
     } else {
         let cmd = entry.endpoint_or_cmd.clone();
-        tokio::task::spawn_blocking(move || probe_stdio_mcp(&cmd, "tools/list", json!({})))
-            .await
-            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        super::run_blocking(move || probe_stdio_mcp(&cmd, "tools/list", json!({})))
+            .await?
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
     };
     Ok(Json(
@@ -108,6 +109,7 @@ pub(crate) struct VmcpCallReq {
     mode: Option<String>, // read | write
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn call_vmcp_tool(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -185,11 +187,10 @@ pub(crate) async fn call_vmcp_tool(
         } else {
             let cmd = entry.endpoint_or_cmd.clone();
             let tname = req.tool_name.clone();
-            tokio::task::spawn_blocking(move || {
+            super::run_blocking(move || {
                 probe_stdio_mcp(&cmd, "tools/call", json!({ "name": tname }))
             })
-            .await
-            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .await?
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
         }
     };
@@ -255,6 +256,7 @@ pub(crate) struct PathQuery {
     path: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_symbol_graph(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -263,12 +265,11 @@ pub(crate) async fn get_symbol_graph(
 ) -> Result<Json<Value>, ApiError> {
     let _ctx = auth_ctx(&headers, &state).await?;
     let target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
-    let report = tokio::task::spawn_blocking(move || analyze_symbol_graph(&target))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let report = super::run_blocking(move || analyze_symbol_graph(&target)).await?;
     Ok(Json(json!({ "symbol_graph": report })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_recipes(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -284,6 +285,7 @@ pub(crate) struct RunRecipeReq {
     dry_run: Option<bool>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_recipe(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -296,9 +298,7 @@ pub(crate) async fn run_recipe(
     let recipe_id = req.recipe_id.clone();
     let dry_run = req.dry_run.unwrap_or(true);
     let res =
-        tokio::task::spawn_blocking(move || run_refactoring_recipe(&target, &recipe_id, dry_run))
-            .await
-            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        super::run_blocking(move || run_refactoring_recipe(&target, &recipe_id, dry_run)).await?;
     Ok(Json(json!({ "result": res })))
 }
 
@@ -311,6 +311,7 @@ pub(crate) struct AttestDecisionReq {
     policy_decision: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn sign_agent_decision_endpoint(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -346,6 +347,7 @@ pub(crate) struct VerifyBundleReq {
     expected_pubkey_hex: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn verify_bundle_endpoint(Json(req): Json<VerifyBundleReq>) -> Json<Value> {
     match verify_transparency_bundle(&req.bundle, req.expected_pubkey_hex.as_deref()) {
         Ok(stmt) => Json(json!({ "valid": true, "statement": stmt })),

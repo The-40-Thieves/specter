@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { AdminGovernancePanels } from "@/components/AdminGovernancePanels";
-import { enterpriseApi, type FrameworkCoverage, type TemplateItem } from "@/lib/api-enterprise";
+import * as enterpriseApi from "@/lib/api-enterprise";
 
 export default function AdminPage() {
-  const [templates, setTemplates] = useState<TemplateItem[]>([]);
-  const [coverage, setCoverage] = useState<FrameworkCoverage[]>([]);
+  const [templates, setTemplates] = useState<enterpriseApi.TemplateItem[]>([]);
+  const [coverage, setCoverage] = useState<enterpriseApi.FrameworkCoverage[]>([]);
   const [dsText, setDsText] = useState("Contact alice@example.com or 555-123-4567");
   const [dsOut, setDsOut] = useState<string | null>(null);
-  const [logs, setLogs] = useState<Array<{ seq: number; surface: string; action: string; input_sha256: string; created_at: string }>>([]);
+  const [logs, setLogs] = useState<enterpriseApi.VeilLog[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

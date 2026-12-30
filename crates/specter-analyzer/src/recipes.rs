@@ -167,6 +167,7 @@ fn list_git_changed(repo: &Path) -> Vec<String> {
 
 /// Preview (`dry_run=true`) or execute a deterministic AST refactoring recipe.
 #[must_use]
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn run_refactoring_recipe(repo: &Path, recipe_id: &str, dry_run: bool) -> RecipeRunResult {
     let start = Instant::now();
     let Some(recipe) = builtin_refactoring_recipes()

@@ -77,6 +77,7 @@ fn unsafe_patterns() -> &'static [UnsafePattern] {
 }
 
 /// Canonicalizes `root` and runs a parallel `tree-sitter` SpecterScore™ scan.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn scan_repository(root: &Path) -> Result<SpecterScoreReport, AnalyzerError> {
     let canonical = root
         .canonicalize()
@@ -96,6 +97,12 @@ pub fn scan_repository(root: &Path) -> Result<SpecterScoreReport, AnalyzerError>
         .filter_map(|(path, rel, lang)| scan_file(rel, path, *lang))
         .collect();
 
+    tracing::debug!(
+        candidates = source_files.len(),
+        skipped = source_files.len() - results.len(),
+        at_file_limit = source_files.len() == MAX_FILES,
+        "Repository scan coverage"
+    );
     Ok(compute_report(
         canonical.display().to_string(),
         results,

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type HealthInfo, type Project } from "@/lib/api";
+import * as api from "@/lib/api";
 
 const PREVIEW_TABS = [
   { key: "intent", label: "Intent Profile", body: "Structured business intent, goals, non-goals, data classification, and pre-flight constraints before any code is generated." },
@@ -12,8 +12,8 @@ const PREVIEW_TABS = [
 ];
 
 export default function HomePage() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [projects, setProjects] = useState<api.Project[]>([]);
+  const [health, setHealth] = useState<api.HealthInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("intent");

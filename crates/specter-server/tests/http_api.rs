@@ -88,6 +88,21 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     let (st, rid, body) = send_json(&app, "GET", "/api/v1/health", "owner", None).await;
     assert_eq!(st, StatusCode::OK, "{body}");
     assert!(rid.is_some());
+    let browser_request = Request::builder()
+        .uri("/api/v1/health")
+        .header(header::ORIGIN, "http://localhost:3000")
+        .header("x-request-id", "browser-correlation")
+        .body(Body::empty())
+        .unwrap();
+    let browser_response = app.clone().oneshot(browser_request).await.unwrap();
+    assert_eq!(
+        browser_response.headers()["x-request-id"],
+        "browser-correlation"
+    );
+    assert_eq!(
+        browser_response.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS],
+        "x-request-id"
+    );
     let (st, _, metrics_body) = send_json(&app, "GET", "/metrics", "owner", None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(metrics_body.contains("specter_http_requests_total"));
@@ -97,6 +112,16 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     let metrics: Value = serde_json::from_str(&body).unwrap();
     assert!(metrics["requests_total"].as_u64().unwrap() >= 2);
     assert_eq!(metrics["server_errors_total"], 0);
+    for field in [
+        "errors_total",
+        "gateway_timeouts_total",
+        "latency_ms_sum",
+        "avg_latency_ms",
+        "cancelled_total",
+    ] {
+        assert!(metrics[field].is_number(), "missing HTTP metric {field}");
+    }
+    assert!(metrics["in_flight"].as_u64().unwrap() >= 1);
     let (st, _, body) = send_json(&app, "GET", "/api/v1/auth/me", "owner", None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(

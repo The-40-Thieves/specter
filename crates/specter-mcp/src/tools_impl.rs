@@ -24,6 +24,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 impl SpecterMcpServer {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_open_gate_pane(
         &self,
         p: OpenGatePaneParams,
@@ -55,6 +56,7 @@ impl SpecterMcpServer {
         Ok(res)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_open_score_pane(
         &self,
         p: OpenScorePaneParams,
@@ -81,6 +83,7 @@ impl SpecterMcpServer {
         Ok(res)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_open_skills_pane(
         &self,
         p: OpenSkillsPaneParams,
@@ -108,6 +111,7 @@ impl SpecterMcpServer {
         Ok(res)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_read_skill(
         &self,
         p: ReadSkillParams,
@@ -369,6 +373,7 @@ impl SpecterMcpServer {
         Ok(res)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_record_commit_provenance(
         &self,
         p: RecordCommitProvenanceParams,

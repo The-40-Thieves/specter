@@ -21,6 +21,7 @@ use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
 use std::path::PathBuf;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_artifact_review_board(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -47,6 +48,7 @@ pub(crate) struct CodingAgentReqBody {
     dry_run: Option<bool>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_coding_agent_endpoint(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -108,6 +110,7 @@ pub(crate) struct PathReq {
     tools: Option<Vec<String>>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_knowledge_graph(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -118,9 +121,7 @@ pub(crate) async fn get_knowledge_graph(
     let raw_target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
     let target =
         validate_workspace_dir(&raw_target).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
-    let report = tokio::task::spawn_blocking(move || analyze_knowledge_graph(&target))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let report = super::run_blocking(move || analyze_knowledge_graph(&target)).await?;
     tracing::info!(
         nodes = report.node_count,
         edges = report.edge_count,
@@ -139,6 +140,7 @@ pub(crate) async fn get_knowledge_graph(
     Ok(Json(json!({ "graph": report })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_local_code_scan(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -151,12 +153,11 @@ pub(crate) async fn run_local_code_scan(
     let target =
         validate_workspace_dir(&raw_target).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let tools = req.tools.unwrap_or_default();
-    let res = tokio::task::spawn_blocking(move || run_local_security_scanners(&target, &tools))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let res = super::run_blocking(move || run_local_security_scanners(&target, &tools)).await?;
     Ok(Json(json!({ "scan": res })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_scan_report_html(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -167,9 +168,8 @@ pub(crate) async fn get_scan_report_html(
     let raw_target = PathBuf::from(q.path.unwrap_or_else(|| ".".into()));
     let target =
         validate_workspace_dir(&raw_target).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
-    let report = tokio::task::spawn_blocking(move || scan_repository(&target))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    let report = super::run_blocking(move || scan_repository(&target))
+        .await?
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok((
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
@@ -177,6 +177,7 @@ pub(crate) async fn get_scan_report_html(
     ))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn compare_scans(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -207,13 +208,12 @@ pub(crate) async fn compare_scans(
     })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_local_tools(
     headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Result<Json<Value>, ApiError> {
     let _ctx = auth_ctx(&headers, &state).await?;
-    let report = tokio::task::spawn_blocking(discover_local_toolchain)
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let report = super::run_blocking(discover_local_toolchain).await?;
     Ok(Json(json!({ "toolchain": report })))
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { extendedApi } from "@/lib/api-extended";
+import * as extendedApi from "@/lib/api-extended";
 
 export function VmcpAndRecipesPanel({ projectId, repoPath }: { projectId: string; repoPath: string }) {
-  const [recipes, setRecipes] = useState<Array<{ id: string; name: string; language: string; tool: string; tool_installed: boolean }>>([]);
+  const [recipes, setRecipes] = useState<extendedApi.Recipe[]>([]);
   const [recipeOut, setRecipeOut] = useState<string | null>(null);
   const [vmcpText, setVmcpText] = useState("Notify alice@example.com about release v1.0");
   const [vmcpOut, setVmcpOut] = useState<{ veil_action: string; leaf_sha256: string; inclusion_root: string; result: unknown } | null>(null);
@@ -12,7 +12,7 @@ export function VmcpAndRecipesPanel({ projectId, repoPath }: { projectId: string
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    void extendedApi.listRecipes().then((r) => setRecipes(r.recipes)).catch(() => {});
+    void extendedApi.listRecipes().then((r) => setRecipes(r.recipes)).catch((e) => setErr(e instanceof Error ? e.message : "Failed to load recipes"));
   }, []);
 
   async function previewRecipe(id: string) {

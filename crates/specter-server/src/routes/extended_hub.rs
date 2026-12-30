@@ -21,6 +21,7 @@ use specter_llm::{
 use std::collections::HashSet;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_shipping_pipelines(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -41,6 +42,7 @@ pub(crate) struct CreateShippingReq {
     steps_json: Option<Value>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_shipping_pipeline(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -77,6 +79,7 @@ pub(crate) struct UpsertMcpEntryReq {
     capabilities_json: Option<Value>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn upsert_mcp_catalog(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -111,6 +114,7 @@ pub(crate) struct UpsertA2aReq {
     allowed_stages: Option<Value>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn upsert_a2a_agent(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -144,6 +148,7 @@ pub(crate) struct CreateCustomTemplateReq {
     config_json: Option<Value>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_custom_template(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -176,6 +181,7 @@ pub(crate) struct ValidateStageReq {
     hard_deps: Option<Vec<String>>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn validate_custom_stage(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -228,6 +234,7 @@ pub(crate) struct RoadmapImportReq {
     raw_text: String, // CSV lines ("Q1,Epic Title,EPIC-1") or Markdown bullets ("- Q2 | Title")
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn import_roadmap_items(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -295,6 +302,7 @@ pub(crate) struct BatchAgentReq {
     execute: Option<bool>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_coding_agent_batch(
     headers: HeaderMap,
     State(state): State<AppState>,

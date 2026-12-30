@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use specter_core::JourneyType;
 use uuid::Uuid;
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
     match state.db.health_check().await {
         Ok(()) => (
@@ -35,6 +36,7 @@ pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn oauth_protected_resource() -> impl IntoResponse {
     Json(json!({
         "resource": "https://specter.local/mcp",
@@ -44,6 +46,7 @@ pub(crate) async fn oauth_protected_resource() -> impl IntoResponse {
     }))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn auth_me(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -67,6 +70,7 @@ pub(crate) struct CreateProjectReq {
     repo_url: Option<String>,
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn list_projects(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -80,6 +84,7 @@ pub(crate) async fn list_projects(
     Ok(Json(json!({ "projects": rows })))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn create_project(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -103,6 +108,7 @@ pub(crate) async fn create_project(
     Ok((StatusCode::CREATED, Json(json!(project))))
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn get_project(
     headers: HeaderMap,
     State(state): State<AppState>,

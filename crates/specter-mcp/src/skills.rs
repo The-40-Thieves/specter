@@ -188,6 +188,7 @@ impl SpecterSkillStore {
     /// Load skills from `SPECTER_SKILLS_DIR`, `./skills`, or `<exe_dir>/../../skills`,
     /// falling back to the compiled-in embedded SEP-2640 skill bundles.
     #[must_use]
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn load_default() -> Self {
         let mut candidates: Vec<PathBuf> = Vec::new();
         if let Ok(dir) = std::env::var("SPECTER_SKILLS_DIR")
@@ -235,6 +236,7 @@ impl SpecterSkillStore {
     }
 
     #[must_use]
+    #[tracing::instrument(level = "trace", skip_all)]
     pub fn list_skills(&self) -> ListSkillsResult {
         match &self.backend {
             Backend::Fs(cat) => cat.list_skills(),
@@ -242,6 +244,7 @@ impl SpecterSkillStore {
         }
     }
 
+    #[tracing::instrument(level = "trace", skip_all)]
     pub fn get_skill(&self, uri: &str) -> Result<GetSkillResult, McpError> {
         match &self.backend {
             Backend::Fs(cat) => cat.get_skill(uri),
@@ -254,6 +257,7 @@ impl SpecterSkillStore {
         }
     }
 
+    #[tracing::instrument(level = "trace", skip_all)]
     pub fn read_resource_directory(
         &self,
         uri: &str,
@@ -277,6 +281,7 @@ impl SpecterSkillStore {
     }
 
     #[must_use]
+    #[tracing::instrument(level = "trace", skip_all)]
     pub fn read_resource(&self, uri: &str) -> Option<ReadResourceResult> {
         match &self.backend {
             Backend::Fs(cat) => cat.read_resource(uri),

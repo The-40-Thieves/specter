@@ -60,6 +60,7 @@ impl JiraClient {
         })
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_issue(
         &self,
         project_key: &str,
@@ -143,6 +144,7 @@ impl GitLabClient {
         })
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_project(
         &self,
         project_id_or_encoded: &str,
@@ -192,6 +194,7 @@ impl SlackClient {
         })
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn post_message(&self, channel: &str, text: &str) -> Result<Value, ConnectorError> {
         let url = check_https_host("https://slack.com/api/chat.postMessage", &["slack.com"])?;
         let resp = self

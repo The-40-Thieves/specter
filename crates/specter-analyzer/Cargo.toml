@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Multi-language tree-sitter SpecterScore health analyzer and sqlparser-rs DB Migration Planner"
 
 [dependencies]
+tracing.workspace = true
 ignore.workspace = true
 rayon.workspace = true
 regex.workspace = true

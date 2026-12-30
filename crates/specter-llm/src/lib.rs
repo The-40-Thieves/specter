@@ -81,10 +81,12 @@ impl LlmProviderKind {
     }
 }
 
+/// Provider selection and connection settings for a single routing attempt.
 #[derive(Clone)]
 pub struct LlmConfig {
     pub provider: LlmProviderKind,
     pub model: String,
+    /// Provider credential. Keep it out of request diagnostics.
     pub api_key: Option<String>,
     pub base_url: Option<String>,
 }
@@ -200,20 +202,27 @@ impl LlmConfig {
     }
 }
 
+/// Stage result with provenance for the provider that actually supplied it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneratedStageOutput {
     pub title: String,
     pub content_json: Value,
+    /// Markdown after output masking.
     pub content_md: String,
     pub provider: String,
     pub model: String,
+    /// Digest of the composed prompt after processing the user input and context.
     pub prompt_sha256: String,
+    /// Digest of the returned Markdown bytes.
     pub output_sha256: String,
     pub input_tokens: i32,
     pub output_tokens: i32,
+    /// Elapsed milliseconds for this successful attempt, including masking.
+    /// Use the outer failover span for time spent on earlier attempts.
     pub latency_ms: i32,
 }
 
+/// Reusable provider client with per-request and connection timeouts.
 #[derive(Clone, Debug)]
 pub struct LlmRouter {
     config: LlmConfig,
@@ -235,6 +244,7 @@ impl LlmRouter {
     }
 
     /// Generate a structured spec artifact for `stage`, passing prompt & output through SpecterVeil.
+    #[tracing::instrument(level = "debug", skip_all, fields(provider = self.config.provider.as_str(), stage = stage.as_str()))]
     pub async fn generate_stage(
         &self,
         project_name: &str,
@@ -294,6 +304,13 @@ impl LlmRouter {
 
         let content_md = veil_process(&raw_md, VeilMode::Reversible).transformed;
         let output_sha256 = sha256_hex_bytes(content_md.as_bytes());
+        let latency_ms = start.elapsed().as_millis() as i32;
+        tracing::debug!(
+            input_tokens = in_tok,
+            output_tokens = out_tok,
+            latency_ms,
+            "Stage generated"
+        );
         Ok(GeneratedStageOutput {
             title,
             content_json,
@@ -304,11 +321,12 @@ impl LlmRouter {
             output_sha256,
             input_tokens: in_tok,
             output_tokens: out_tok,
-            latency_ms: start.elapsed().as_millis() as i32,
+            latency_ms,
         })
     }
 
     /// Generate with automatic provider failover chain (falls back to next configured provider or deterministic mock).
+    #[tracing::instrument(level = "debug", skip_all, fields(fallback_count = fallbacks.len()))]
     pub async fn generate_with_failover(
         &self,
         fallbacks: &[LlmConfig],
@@ -323,6 +341,11 @@ impl LlmRouter {
         {
             return Ok(out);
         }
+        tracing::warn!(
+            provider = self.config.provider.as_str(),
+            stage = stage.as_str(),
+            "Primary generation failed"
+        );
         for cfg in fallbacks {
             if let Ok(router) = Self::new(cfg.clone())
                 && let Ok(out) = router
@@ -331,13 +354,23 @@ impl LlmRouter {
             {
                 return Ok(out);
             }
+            tracing::warn!(
+                provider = cfg.provider.as_str(),
+                stage = stage.as_str(),
+                "Fallback generation failed"
+            );
         }
+        tracing::warn!(
+            stage = stage.as_str(),
+            "Providers exhausted, using deterministic mock"
+        );
         let mock_router = Self::new(LlmConfig::mock())?;
         mock_router
             .generate_stage(project_name, stage, user_prompt, upstream_context)
             .await
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn call_gemini(&self, api_key: &str, prompt: &str) -> Result<String, LlmError> {
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
@@ -365,6 +398,7 @@ impl LlmRouter {
             .to_string())
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn call_anthropic(&self, api_key: &str, prompt: &str) -> Result<String, LlmError> {
         let resp = self.http.post("https://api.anthropic.com/v1/messages")
             .header("x-api-key", api_key).header("anthropic-version", "2023-06-01")
@@ -385,6 +419,7 @@ impl LlmRouter {
             .to_string())
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn call_openai_compat(
         &self,
         base_url: &str,

@@ -1,18 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { enterpriseApi, type InfraBlueprintSession, type ServiceItem } from "@/lib/api-enterprise";
-import { extendedApi } from "@/lib/api-extended";
+import * as enterpriseApi from "@/lib/api-enterprise";
+import * as extendedApi from "@/lib/api-extended";
 
 export default function ServicesPage() {
-  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [services, setServices] = useState<enterpriseApi.ServiceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
   const [provider, setProvider] = useState("gcp");
-  const [session, setSession] = useState<InfraBlueprintSession | null>(null);
-  const [pipelines, setPipelines] = useState<Array<{ id: string; name: string; last_status: string }>>([]);
+  const [session, setSession] = useState<enterpriseApi.InfraBlueprintSession | null>(null);
+  const [pipelines, setPipelines] = useState<extendedApi.ShippingPipeline[]>([]);
 
   async function load() {
     setLoading(true);

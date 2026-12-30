@@ -1,0 +1,41 @@
+name: Sync Neon code index
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'The-40-Thieves/specter' && github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: neon-index
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check for secrets before indexing
+        run: |
+          docker run --rm --network none -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            detect --no-git --redact
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies and Universal Ctags
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends universal-ctags
+          ctags --list-features | grep -w json
+      - name: Extract tracked source, symbols and links
+        run: node scripts/code-index/build.cjs "$RUNNER_TEMP/specter-index.json"
+      - name: Verify and publish this push to Neon
+        env:
+          NEON_INDEX_DATABASE_URL: ${{ secrets.NEON_INDEX_DATABASE_URL }}
+        run: node scripts/code-index/publish.cjs "$RUNNER_TEMP/specter-index.json"

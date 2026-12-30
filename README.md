@@ -93,6 +93,8 @@ specter mcp                                   # rmcp 3.17.1 stdio MCP server (20
 
 Start with the [contributor guide](CONTRIBUTING.md) for local setup, dependency changes, scoring assumptions and the review checklist.
 
+The [Neon source index](scripts/code-index/README.md) tracks pushes to `main`. Query `code_index.latest` in `specter_code` to check the indexed Git revision before using search results.
+
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Crate map, RLS tenant isolation, and provenance envelopes.
 - [docs/LOCAL_TOOLCHAIN_INTEGRATION.md](docs/LOCAL_TOOLCHAIN_INTEGRATION.md) — Local CLI & coding-tool integrations.
 - [NOTICE](NOTICE) — Attribution to upstream Apache-2.0 projects in **The-40-Thieves**.

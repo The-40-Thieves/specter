@@ -67,6 +67,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Test Neon index publication against disposable Postgres
+        env:
+          INDEX_TEST_DATABASE_URL: postgres://specter_admin@127.0.0.1:5439/index_test
+        run: |
+          createdb --host=127.0.0.1 --port=5439 --username=specter_admin index_test
+          node --test scripts/code-index/sync.test.cjs
       - run: npm run build:web
       - run: npx --no-install playwright install --with-deps chromium --only-shell
       - name: Chromium project workflows

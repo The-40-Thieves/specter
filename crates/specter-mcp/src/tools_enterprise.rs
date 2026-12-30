@@ -90,10 +90,7 @@ impl SpecterMcpServer {
                     return json!({ "ok": false, "error": "valid project_id required" })
                         .to_string();
                 };
-                match db.list_work_orders(&self.state.default_ctx, pid).await {
-                    Ok(rows) => serde_json::to_string_pretty(&rows).unwrap_or_default(),
-                    Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-                }
+                crate::format_tool_result(db.list_work_orders(&self.state.default_ctx, pid).await)
             }
             "create" => {
                 let Ok(db) = self.require_db() else {
@@ -104,8 +101,8 @@ impl SpecterMcpServer {
                         .to_string();
                 };
                 let empty = json!([]);
-                match db
-                    .create_work_order(
+                crate::format_tool_result(
+                    db.create_work_order(
                         &self.state.default_ctx,
                         &NewWorkOrder {
                             project_id: pid,
@@ -120,11 +117,8 @@ impl SpecterMcpServer {
                             acceptance_criteria: &empty,
                         },
                     )
-                    .await
-                {
-                    Ok(wo) => serde_json::to_string_pretty(&wo).unwrap_or_default(),
-                    Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-                }
+                    .await,
+                )
             }
             other => {
                 json!({ "ok": false, "error": format!("unknown action '{other}'") }).to_string()
@@ -163,8 +157,8 @@ impl SpecterMcpServer {
             "create" => {
                 let empty_arr = json!([]);
                 let empty_obj = json!({});
-                match db
-                    .create_service(
+                crate::format_tool_result(
+                    db.create_service(
                         &self.state.default_ctx,
                         &NewService {
                             team_id: None,
@@ -178,16 +172,10 @@ impl SpecterMcpServer {
                             monthly_cost_usd: 0.0,
                         },
                     )
-                    .await
-                {
-                    Ok(s) => serde_json::to_string_pretty(&s).unwrap_or_default(),
-                    Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-                }
+                    .await,
+                )
             }
-            _ => match db.list_services(&self.state.default_ctx).await {
-                Ok(rows) => serde_json::to_string_pretty(&rows).unwrap_or_default(),
-                Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-            },
+            _ => crate::format_tool_result(db.list_services(&self.state.default_ctx).await),
         }
     }
 
@@ -212,23 +200,17 @@ impl SpecterMcpServer {
             return json!({ "ok": false, "error": "database not connected" }).to_string();
         };
         match p.action.as_str() {
-            "create" => match db
-                .create_roadmap(
+            "create" => crate::format_tool_result(
+                db.create_roadmap(
                     &self.state.default_ctx,
                     None,
                     p.name.as_deref().unwrap_or("2026 Roadmap"),
                     p.year.unwrap_or(2026),
                     "",
                 )
-                .await
-            {
-                Ok(rm) => serde_json::to_string_pretty(&rm).unwrap_or_default(),
-                Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-            },
-            _ => match db.list_roadmaps(&self.state.default_ctx).await {
-                Ok(rows) => serde_json::to_string_pretty(&rows).unwrap_or_default(),
-                Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-            },
+                .await,
+            ),
+            _ => crate::format_tool_result(db.list_roadmaps(&self.state.default_ctx).await),
         }
     }
 

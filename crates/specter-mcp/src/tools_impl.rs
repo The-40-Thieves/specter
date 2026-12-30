@@ -409,8 +409,8 @@ impl SpecterMcpServer {
             Ok(pair) => pair,
             Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };
-        match db
-            .record_commit_provenance(
+        crate::format_tool_result(
+            db.record_commit_provenance(
                 &self.state.default_ctx,
                 project_id,
                 artifact_id,
@@ -423,11 +423,8 @@ impl SpecterMcpServer {
                 &json!(p.files_touched),
                 &serde_json::to_value(&env).unwrap_or(json!({})),
             )
-            .await
-        {
-            Ok(rec) => serde_json::to_string_pretty(&rec).unwrap_or_default(),
-            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-        }
+            .await,
+        )
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -443,8 +440,8 @@ impl SpecterMcpServer {
             Ok(o) => o,
             Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };
-        match db
-            .record_external_link(
+        crate::format_tool_result(
+            db.record_external_link(
                 &self.state.default_ctx,
                 project_id,
                 None,
@@ -453,11 +450,8 @@ impl SpecterMcpServer {
                 &out.external_url,
                 &out.status,
             )
-            .await
-        {
-            Ok(link) => serde_json::to_string_pretty(&link).unwrap_or_default(),
-            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-        }
+            .await,
+        )
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -483,8 +477,8 @@ impl SpecterMcpServer {
             Ok(o) => o,
             Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };
-        match db
-            .record_external_link(
+        crate::format_tool_result(
+            db.record_external_link(
                 &self.state.default_ctx,
                 project_id,
                 artifact_id,
@@ -493,10 +487,7 @@ impl SpecterMcpServer {
                 &out.external_url,
                 &out.status,
             )
-            .await
-        {
-            Ok(link) => serde_json::to_string_pretty(&link).unwrap_or_default(),
-            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-        }
+            .await,
+        )
     }
 }

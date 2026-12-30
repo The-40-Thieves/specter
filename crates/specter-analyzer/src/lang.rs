@@ -77,7 +77,7 @@ pub(crate) fn should_skip_rel(rel: &str) -> bool {
         || rel.starts_with("dist/")
 }
 
-/// Walk `root` with gitignore awareness, returning `(abs_path, posix_rel, lang)` and whether a lockfile exists.
+/// Gather source files and supporting evidence in the same ignore-aware walk.
 #[tracing::instrument(
     level = "debug",
     skip_all,
@@ -88,15 +88,22 @@ pub(crate) fn walk_source_files(
     max_files: usize,
     max_file_bytes: u64,
     include_hidden: bool,
-) -> (Vec<(PathBuf, String, SourceLang)>, bool) {
+) -> (
+    Vec<(PathBuf, String, SourceLang)>,
+    crate::inventory::Inventory,
+) {
     let mut files = Vec::new();
-    let mut has_lockfile = false;
+    let mut inventory = crate::inventory::Inventory::default();
     let walker = WalkBuilder::new(root)
         .hidden(!include_hidden)
         .git_ignore(true)
         .build();
 
-    for entry in walker.flatten() {
+    for entry in walker {
+        let Ok(entry) = entry else {
+            inventory.incomplete = true;
+            continue;
+        };
         let p = entry.path();
         if !p.is_file() {
             continue;
@@ -109,19 +116,7 @@ pub(crate) fn walk_source_files(
         if should_skip_rel(&rel) {
             continue;
         }
-        if let Some(name) = p.file_name().and_then(|n| n.to_str())
-            && matches!(
-                name,
-                "Cargo.lock"
-                    | "package-lock.json"
-                    | "pnpm-lock.yaml"
-                    | "bun.lock"
-                    | "uv.lock"
-                    | "go.sum"
-            )
-        {
-            has_lockfile = true;
-        }
+        inventory.observe(&rel, p);
         if files.len() < max_files
             && let Some(lang) = SourceLang::from_path(p)
             && p.metadata()
@@ -131,5 +126,5 @@ pub(crate) fn walk_source_files(
             files.push((p.to_path_buf(), rel, lang));
         }
     }
-    (files, has_lockfile)
+    (files, inventory)
 }

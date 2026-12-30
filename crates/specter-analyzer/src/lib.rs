@@ -2,8 +2,11 @@
 //! codebase assessment, PQC/NIST CSF 2.0, Code Knowledge Graph, local CLI scanner
 //! bridge, and `sqlparser-rs` Database Migration Planner.
 
+mod inventory;
 pub mod knowledge_graph;
 mod lang;
+mod lock_evidence;
+mod maintenance;
 pub mod pqc_and_nist;
 pub mod recipes;
 pub mod repo_scan;
@@ -29,8 +32,8 @@ pub use scanner_bridge::{
     run_local_security_scanners, run_local_security_scanners_within,
 };
 pub use score_types::{
-    DimensionScores, Finding, HealthDimensions, NistCsfBreakdown, PqcFinding, QuickWin,
-    RepoMetrics, ScoreComparison, ScoreRoadmap, SpecterScoreReport,
+    DimensionScores, Finding, HealthDimensions, MaintenanceEvidence, NistCsfBreakdown, PqcFinding,
+    QuickWin, RepoMetrics, ScoreComparison, ScoreRoadmap, SpecterScoreReport,
 };
 pub use sql_pipeline::{
     DbMigrationPipelineSummary, MigrationStageStatus, build_migration_pipeline_summary,

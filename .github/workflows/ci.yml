@@ -46,6 +46,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy strict
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build workspace API documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --locked --no-deps
       - name: Workspace tests (including live RLS isolation)
         run: cargo test --workspace --locked
       - name: Enforce Specter scan and graph rules
@@ -54,6 +58,7 @@ jobs:
           target/debug/specter scan . --format json > "$RUNNER_TEMP/scan.json"
           target/debug/specter graph . --format json > "$RUNNER_TEMP/graph.json"
           jq '.findings' "$RUNNER_TEMP/scan.json"
+          jq '{overall_score, dimensions, evidence: .metrics.maintenance_evidence}' "$RUNNER_TEMP/scan.json"
           jq '.architecture_rules' "$RUNNER_TEMP/graph.json"
           jq -e '.metrics.files_scanned > 0 and (.findings | length == 0)' "$RUNNER_TEMP/scan.json"
           jq -e '.node_count > 0 and (.architecture_rules | length == 6 and all(.status == "pass"))' "$RUNNER_TEMP/graph.json"

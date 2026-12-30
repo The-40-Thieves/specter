@@ -3,8 +3,8 @@
 use crate::pqc_and_nist::{
     build_roadmap, derive_health_dimensions, derive_nist_csf, maturity_tier,
 };
-use crate::score_types::PqcFinding;
 pub use crate::score_types::{DimensionScores, Finding, RepoMetrics, SpecterScoreReport};
+use crate::score_types::{MaintenanceEvidence, PqcFinding};
 use std::collections::BTreeMap;
 
 pub(crate) struct FileScanResult {
@@ -25,6 +25,7 @@ pub(crate) fn compute_report(
     repo_path: String,
     results: Vec<FileScanResult>,
     has_lockfile: bool,
+    evidence: MaintenanceEvidence,
 ) -> SpecterScoreReport {
     let mut languages: BTreeMap<String, usize> = BTreeMap::new();
     let mut total_lines = 0usize;
@@ -86,7 +87,7 @@ pub(crate) fn compute_report(
         test_files as f32 / files_scanned as f32
     };
     let test_signals = clamp_score(test_ratio * 350.0 + if test_files > 0 { 25.0 } else { 0.0 });
-    let dependency_hygiene = if has_lockfile { 92.0 } else { 55.0 };
+    let dependency_hygiene = evidence.dependency_score(has_lockfile);
     let api_surface = clamp_score(45.0 + (export_hits as f32 / files_scanned.max(1) as f32) * 20.0);
     let observability = clamp_score(40.0 + (obs_hits as f32 / files_scanned.max(1) as f32) * 25.0);
     let doc_ratio = if total_lines == 0 {
@@ -94,7 +95,10 @@ pub(crate) fn compute_report(
     } else {
         doc_lines as f32 / total_lines as f32
     };
-    let maintainability = clamp_score(50.0 + doc_ratio * 400.0 - (oversized_files as f32 * 5.0));
+    let maintainability = clamp_score(
+        50.0 + (doc_ratio * 400.0).min(10.0) + evidence.maintenance_points(test_files)
+            - oversized_files as f32 * 5.0,
+    );
 
     let dimensions = DimensionScores {
         modularity: round1(modularity),
@@ -143,6 +147,8 @@ pub(crate) fn compute_report(
         avg_branch_complexity: round1(avg_branch_complexity),
         languages,
         has_lockfile,
+        maintenance_evidence: Some(evidence),
+        documentation_lines: doc_lines,
         embedded_sql_snippets: extracted_sql_snippets.len(),
     };
     let tier = maturity_tier(overall_score);

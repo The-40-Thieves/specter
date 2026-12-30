@@ -89,8 +89,7 @@ pub fn scan_repository(root: &Path) -> Result<SpecterScoreReport, AnalyzerError>
         )));
     }
 
-    let (source_files, has_lockfile) =
-        walk_source_files(&canonical, MAX_FILES, MAX_FILE_BYTES, true);
+    let (source_files, inventory) = walk_source_files(&canonical, MAX_FILES, MAX_FILE_BYTES, true);
 
     let results: Vec<FileScanResult> = source_files
         .par_iter()
@@ -106,7 +105,8 @@ pub fn scan_repository(root: &Path) -> Result<SpecterScoreReport, AnalyzerError>
     Ok(compute_report(
         canonical.display().to_string(),
         results,
-        has_lockfile,
+        inventory.has_lockfile,
+        inventory.assess(),
     ))
 }
 

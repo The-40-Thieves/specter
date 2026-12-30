@@ -33,15 +33,32 @@ pub struct DimensionScores {
     pub security_posture: f32,
     /// Estimates test presence from paths and source markers. No tests are run.
     pub test_signals: f32,
-    /// Reflects lockfile discovery. Package versions are outside this measure.
+    /// Lockfile presence, manifest consistency and frozen CI installs.
     pub dependency_hygiene: f32,
     /// Counts declaration markers per file, including exported types.
     pub api_surface: f32,
     /// Estimates instrumentation density from source lines. Runtime filters
     /// and whether a collector receives events are outside the scan.
     pub observability: f32,
-    /// Combines documentation density with a per-file size penalty.
+    /// Combines source documentation, contributor guidance and automated checks.
     pub maintainability: f32,
+}
+
+/// Static evidence for the second scoring rubric. CI checks describe configured
+/// commands, independent of whether a particular workflow run succeeded.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MaintenanceEvidence {
+    /// None means the scan did not encounter a Cargo manifest.
+    pub cargo_lock_consistent: Option<bool>,
+    /// None means the scan did not encounter an npm manifest.
+    pub npm_lock_consistent: Option<bool>,
+    /// False when inputs exceeded scan bounds or an unsupported lockfile was found.
+    pub dependency_scope_complete: bool,
+    pub frozen_installs_ci: bool,
+    pub static_checks_ci: bool,
+    pub tests_ci: bool,
+    pub docs_ci: bool,
+    pub contributor_guide: bool,
 }
 
 /// Aggregates for readable files in languages supported by this scan.
@@ -62,6 +79,12 @@ pub struct RepoMetrics {
     pub languages: BTreeMap<String, usize>,
     /// Whether the repository walk encountered a recognized lockfile.
     pub has_lockfile: bool,
+    /// Absent on historical reports generated before the evidence-based rubric.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance_evidence: Option<MaintenanceEvidence>,
+    /// Recognized documentation lines, for reproducing the density component.
+    #[serde(default)]
+    pub documentation_lines: usize,
     /// Size of the retained SQL sample, capped at 25.
     pub embedded_sql_snippets: usize,
 }

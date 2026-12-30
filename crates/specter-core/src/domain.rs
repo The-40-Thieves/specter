@@ -15,90 +15,87 @@ pub struct TenantContext {
     pub actor_role: Role,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    Owner,
-    ProductOwner,
-    Architect,
-    Security,
-    Engineer,
-    Platform,
-    Viewer,
+// Keep the database label, JSON spelling and schema in one declaration.
+// Serde handles the inverse lookup so adding a variant cannot leave a stale parser.
+macro_rules! wire_enum {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident = $label:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+        pub enum $name {
+            $(#[serde(rename = $label)] $variant,)+
+        }
+
+        impl $name {
+            /// Canonical spelling for storage and API responses.
+            #[must_use]
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $label,)+
+                }
+            }
+        }
+    };
+}
+
+fn parse_label<T: serde::de::DeserializeOwned>(raw: &str) -> Option<T> {
+    let label = raw.trim().to_ascii_lowercase();
+    T::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(&label)).ok()
+}
+
+wire_enum! {
+    /// Role used by the authorization layer. Unknown names must fail parsing.
+    Role {
+        Owner = "owner",
+        ProductOwner = "product_owner",
+        Architect = "architect",
+        Security = "security",
+        Engineer = "engineer",
+        Platform = "platform",
+        Viewer = "viewer",
+    }
 }
 
 impl Role {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Owner => "owner",
-            Self::ProductOwner => "product_owner",
-            Self::Architect => "architect",
-            Self::Security => "security",
-            Self::Engineer => "engineer",
-            Self::Platform => "platform",
-            Self::Viewer => "viewer",
-        }
-    }
-
+    /// Accept case-insensitive user input without changing the serialized spelling.
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "owner" => Some(Self::Owner),
-            "product_owner" => Some(Self::ProductOwner),
-            "architect" => Some(Self::Architect),
-            "security" => Some(Self::Security),
-            "engineer" => Some(Self::Engineer),
-            "platform" => Some(Self::Platform),
-            "viewer" => Some(Self::Viewer),
-            _ => None,
-        }
+        parse_label(raw)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum JourneyType {
-    NewBuild,
-    Modernization,
-    DbMigration,
+wire_enum! {
+    /// Workflow selected when creating a project.
+    JourneyType {
+        NewBuild = "new_build",
+        Modernization = "modernization",
+        DbMigration = "db_migration",
+    }
 }
 
 impl JourneyType {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NewBuild => "new_build",
-            Self::Modernization => "modernization",
-            Self::DbMigration => "db_migration",
-        }
-    }
-
+    /// Accept case-insensitive user input without changing the serialized spelling.
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "new_build" => Some(Self::NewBuild),
-            "modernization" => Some(Self::Modernization),
-            "db_migration" => Some(Self::DbMigration),
-            _ => None,
-        }
+        parse_label(raw)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Stage {
-    Assessment,
-    Intent,
-    Brd,
-    Prd,
-    PrdSpec,
-    Architecture,
-    UiDesign,
-    UserStories,
-    QaTests,
-    AppContext,
+wire_enum! {
+    /// Pipeline stage names, including optional and legacy stages.
+    Stage {
+        Assessment = "assessment",
+        Intent = "intent",
+        Brd = "brd",
+        Prd = "prd",
+        PrdSpec = "prd_spec",
+        Architecture = "architecture",
+        UiDesign = "ui_design",
+        UserStories = "user_stories",
+        QaTests = "qa_tests",
+        AppContext = "app_context",
+    }
 }
 
 impl Stage {
+    /// Default journey order. Optional stages remain valid for explicit requests.
     pub const ALL_CANONICAL: [Stage; 7] = [
         Stage::Assessment,
         Stage::Intent,
@@ -109,63 +106,25 @@ impl Stage {
         Stage::AppContext,
     ];
 
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Assessment => "assessment",
-            Self::Intent => "intent",
-            Self::Brd => "brd",
-            Self::Prd => "prd",
-            Self::PrdSpec => "prd_spec",
-            Self::Architecture => "architecture",
-            Self::UiDesign => "ui_design",
-            Self::UserStories => "user_stories",
-            Self::QaTests => "qa_tests",
-            Self::AppContext => "app_context",
-        }
-    }
-
+    /// Accept case-insensitive user input without changing the serialized spelling.
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "assessment" => Some(Self::Assessment),
-            "intent" => Some(Self::Intent),
-            "brd" => Some(Self::Brd),
-            "prd" => Some(Self::Prd),
-            "prd_spec" => Some(Self::PrdSpec),
-            "architecture" => Some(Self::Architecture),
-            "ui_design" => Some(Self::UiDesign),
-            "user_stories" => Some(Self::UserStories),
-            "qa_tests" => Some(Self::QaTests),
-            "app_context" => Some(Self::AppContext),
-            _ => None,
-        }
+        parse_label(raw)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModelTier {
-    Premium,
-    Standard,
-    Fast,
+wire_enum! {
+    /// Requested latency and capability tier for model selection.
+    ModelTier {
+        Premium = "premium",
+        Standard = "standard",
+        Fast = "fast",
+    }
 }
 
 impl ModelTier {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Premium => "premium",
-            Self::Standard => "standard",
-            Self::Fast => "fast",
-        }
-    }
-
+    /// Unknown or empty preferences use the standard tier.
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "premium" => Self::Premium,
-            "fast" => Self::Fast,
-            _ => Self::Standard,
-        }
+        parse_label(raw).unwrap_or(Self::Standard)
     }
 }
 
@@ -196,68 +155,34 @@ pub enum ModernizationPriority {
     Parallel,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkOrderStatus {
-    Open,
-    InProgress,
-    InReview,
-    Completed,
-    Blocked,
-}
-
-impl WorkOrderStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::InProgress => "in_progress",
-            Self::InReview => "in_review",
-            Self::Completed => "completed",
-            Self::Blocked => "blocked",
-        }
+wire_enum! {
+    /// Lifecycle state of an executable work order.
+    WorkOrderStatus {
+        Open = "open",
+        InProgress = "in_progress",
+        InReview = "in_review",
+        Completed = "completed",
+        Blocked = "blocked",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ArtifactStatus {
-    Draft,
-    InReview,
-    Approved,
-    Rejected,
-    Stale,
-    Superseded,
-}
-
-impl ArtifactStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Draft => "draft",
-            Self::InReview => "in_review",
-            Self::Approved => "approved",
-            Self::Rejected => "rejected",
-            Self::Stale => "stale",
-            Self::Superseded => "superseded",
-        }
+wire_enum! {
+    /// Review and revision state of a single artifact.
+    ArtifactStatus {
+        Draft = "draft",
+        InReview = "in_review",
+        Approved = "approved",
+        Rejected = "rejected",
+        Stale = "stale",
+        Superseded = "superseded",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GateDecision {
-    Approved,
-    Rejected,
-}
-
-impl GateDecision {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Approved => "approved",
-            Self::Rejected => "rejected",
-        }
+wire_enum! {
+    /// Human decision recorded at an approval gate.
+    GateDecision {
+        Approved = "approved",
+        Rejected = "rejected",
     }
 }
 
@@ -508,4 +433,56 @@ pub struct ExternalLink {
     pub external_url: String,
     pub sync_status: String,
     pub last_synced_at: DateTime<Utc>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_round_trip_without_changing_the_canonical_journey() {
+        for label in [
+            "assessment",
+            "intent",
+            "brd",
+            "prd",
+            "prd_spec",
+            "architecture",
+            "ui_design",
+            "user_stories",
+            "qa_tests",
+            "app_context",
+        ] {
+            let stage = Stage::parse(&format!(" {} ", label.to_uppercase())).unwrap();
+            assert_eq!(stage.as_str(), label);
+            assert_eq!(serde_json::to_value(stage).unwrap(), label);
+        }
+        assert_eq!(
+            Stage::ALL_CANONICAL.map(Stage::as_str),
+            [
+                "assessment",
+                "intent",
+                "prd_spec",
+                "architecture",
+                "user_stories",
+                "qa_tests",
+                "app_context"
+            ]
+        );
+        assert_eq!(Stage::parse(""), None);
+        assert_eq!(
+            JourneyType::parse("Db_Migration"),
+            Some(JourneyType::DbMigration)
+        );
+        assert_eq!(JourneyType::parse("other"), None);
+        assert_eq!(ModelTier::parse("other"), ModelTier::Standard);
+    }
+
+    #[test]
+    fn role_parser_rejects_unknown_names_and_json_values() {
+        assert_eq!(Role::parse(" Product_OWNER "), Some(Role::ProductOwner));
+        assert_eq!(Role::parse("administrator"), None);
+        assert_eq!(Role::parse("\"owner\""), None);
+        assert_eq!(Role::parse("0"), None);
+    }
 }

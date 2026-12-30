@@ -52,32 +52,103 @@ pub enum LlmProviderKind {
     OpenAiCompatible,
 }
 
+/// Configuration shared by explicit selection and automatic key discovery.
+/// Order matters for providers that opt into discovery.
+struct ProviderDefaults {
+    provider: LlmProviderKind,
+    names: &'static [&'static str],
+    key_env: &'static str,
+    model_env: &'static str,
+    model: &'static str,
+    base_url: Option<&'static str>,
+    auto: bool,
+}
+
+const PROVIDERS: &[ProviderDefaults] = &[
+    ProviderDefaults {
+        provider: LlmProviderKind::Gemini,
+        names: &["gemini", "google"],
+        key_env: "GEMINI_API_KEY",
+        model_env: "GEMINI_MODEL",
+        model: "gemini-3.5-flash-lite",
+        base_url: None,
+        auto: true,
+    },
+    ProviderDefaults {
+        provider: LlmProviderKind::Anthropic,
+        names: &["anthropic", "claude"],
+        key_env: "ANTHROPIC_API_KEY",
+        model_env: "ANTHROPIC_MODEL",
+        model: "claude-sonnet-4-20250514",
+        base_url: None,
+        auto: true,
+    },
+    ProviderDefaults {
+        provider: LlmProviderKind::OpenAi,
+        names: &["openai", "chatgpt", "codex"],
+        key_env: "OPENAI_API_KEY",
+        model_env: "OPENAI_MODEL",
+        model: "gpt-4.1",
+        base_url: None,
+        auto: true,
+    },
+    ProviderDefaults {
+        provider: LlmProviderKind::Grok,
+        names: &["grok", "xai"],
+        key_env: "XAI_API_KEY",
+        model_env: "XAI_MODEL",
+        model: "grok-4",
+        base_url: Some("https://api.x.ai/v1"),
+        auto: true,
+    },
+    ProviderDefaults {
+        provider: LlmProviderKind::Qwen,
+        names: &["qwen", "alibaba"],
+        key_env: "DASHSCOPE_API_KEY",
+        model_env: "QWEN_MODEL",
+        model: "qwen-max",
+        base_url: Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),
+        auto: false,
+    },
+    ProviderDefaults {
+        provider: LlmProviderKind::Moonshot,
+        names: &["moonshot", "kimi"],
+        key_env: "MOONSHOT_API_KEY",
+        model_env: "MOONSHOT_MODEL",
+        model: "moonshot-v1-128k",
+        base_url: Some("https://api.moonshot.ai/v1"),
+        auto: false,
+    },
+    ProviderDefaults {
+        provider: LlmProviderKind::OpenAiCompatible,
+        names: &["openai_compatible", "ollama", "vllm", "litellm"],
+        key_env: "OPENAI_COMPAT_API_KEY",
+        model_env: "OPENAI_COMPAT_MODEL",
+        model: "qwen2.5-coder:14b",
+        base_url: None,
+        auto: false,
+    },
+];
+
+fn defaults(raw: &str) -> Option<&'static ProviderDefaults> {
+    let name = raw.trim();
+    PROVIDERS
+        .iter()
+        .find(|p| p.names.iter().any(|alias| name.eq_ignore_ascii_case(alias)))
+}
+
 impl LlmProviderKind {
+    /// Parse canonical provider names and command-line aliases.
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "gemini" | "google" => Self::Gemini,
-            "anthropic" | "claude" => Self::Anthropic,
-            "openai" | "chatgpt" | "codex" => Self::OpenAi,
-            "grok" | "xai" => Self::Grok,
-            "qwen" | "alibaba" => Self::Qwen,
-            "moonshot" | "kimi" => Self::Moonshot,
-            "openai_compatible" | "ollama" | "vllm" | "litellm" => Self::OpenAiCompatible,
-            _ => Self::Mock,
-        }
+        defaults(raw).map_or(Self::Mock, |p| p.provider)
     }
 
     #[must_use]
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Mock => "mock",
-            Self::Gemini => "gemini",
-            Self::Anthropic => "anthropic",
-            Self::OpenAi => "openai",
-            Self::Grok => "grok",
-            Self::Qwen => "qwen",
-            Self::Moonshot => "moonshot",
-            Self::OpenAiCompatible => "openai_compatible",
-        }
+        PROVIDERS
+            .iter()
+            .find(|p| p.provider == self)
+            .map_or("mock", |p| p.names[0])
     }
 }
 
@@ -106,89 +177,41 @@ impl LlmConfig {
     /// Auto-selects the configured BYOK provider from env vars, falling back to `mock`.
     #[must_use]
     pub fn from_env() -> Self {
-        if let Ok(explicit) = std::env::var("SPECTER_LLM_PROVIDER") {
-            let provider = LlmProviderKind::parse(&explicit);
-            return match provider {
-                LlmProviderKind::Gemini => Self {
-                    provider,
-                    model: std::env::var("GEMINI_MODEL")
-                        .unwrap_or_else(|_| "gemini-3.5-flash-lite".into()),
-                    api_key: std::env::var("GEMINI_API_KEY").ok(),
-                    base_url: None,
+        Self::resolve(|key| std::env::var(key).ok())
+    }
+
+    // Use an injected reader so tests never modify process-wide environment variables.
+    fn resolve(read: impl Fn(&str) -> Option<String>) -> Self {
+        if let Some(explicit) = read("SPECTER_LLM_PROVIDER") {
+            let Some(p) = defaults(&explicit) else {
+                return Self::mock();
+            };
+            return Self {
+                provider: p.provider,
+                model: read(p.model_env).unwrap_or_else(|| p.model.to_string()),
+                api_key: read(p.key_env),
+                base_url: if p.provider == LlmProviderKind::OpenAiCompatible {
+                    read("OPENAI_COMPAT_BASE_URL")
+                } else {
+                    p.base_url.map(str::to_owned)
                 },
-                LlmProviderKind::Anthropic => Self {
-                    provider,
-                    model: std::env::var("ANTHROPIC_MODEL")
-                        .unwrap_or_else(|_| "claude-sonnet-4-20250514".into()),
-                    api_key: std::env::var("ANTHROPIC_API_KEY").ok(),
-                    base_url: None,
-                },
-                LlmProviderKind::OpenAi => Self {
-                    provider,
-                    model: std::env::var("OPENAI_MODEL").unwrap_or_else(|_| "gpt-4.1".into()),
-                    api_key: std::env::var("OPENAI_API_KEY").ok(),
-                    base_url: None,
-                },
-                LlmProviderKind::Grok => Self {
-                    provider,
-                    model: std::env::var("XAI_MODEL").unwrap_or_else(|_| "grok-4".into()),
-                    api_key: std::env::var("XAI_API_KEY").ok(),
-                    base_url: Some("https://api.x.ai/v1".into()),
-                },
-                LlmProviderKind::Qwen => Self {
-                    provider,
-                    model: std::env::var("QWEN_MODEL").unwrap_or_else(|_| "qwen-max".into()),
-                    api_key: std::env::var("DASHSCOPE_API_KEY").ok(),
-                    base_url: Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1".into()),
-                },
-                LlmProviderKind::Moonshot => Self {
-                    provider,
-                    model: std::env::var("MOONSHOT_MODEL")
-                        .unwrap_or_else(|_| "moonshot-v1-128k".into()),
-                    api_key: std::env::var("MOONSHOT_API_KEY").ok(),
-                    base_url: Some("https://api.moonshot.ai/v1".into()),
-                },
-                LlmProviderKind::OpenAiCompatible => Self {
-                    provider,
-                    model: std::env::var("OPENAI_COMPAT_MODEL")
-                        .unwrap_or_else(|_| "qwen2.5-coder:14b".into()),
-                    api_key: std::env::var("OPENAI_COMPAT_API_KEY").ok(),
-                    base_url: std::env::var("OPENAI_COMPAT_BASE_URL").ok(),
-                },
-                LlmProviderKind::Mock => Self::mock(),
             };
         }
-        for (env_key, provider, model, base) in [
-            (
-                "GEMINI_API_KEY",
-                LlmProviderKind::Gemini,
-                "gemini-3.5-flash-lite",
-                None,
-            ),
-            (
-                "ANTHROPIC_API_KEY",
-                LlmProviderKind::Anthropic,
-                "claude-sonnet-4-20250514",
-                None,
-            ),
-            ("OPENAI_API_KEY", LlmProviderKind::OpenAi, "gpt-4.1", None),
-            (
-                "XAI_API_KEY",
-                LlmProviderKind::Grok,
-                "grok-4",
-                Some("https://api.x.ai/v1"),
-            ),
-        ] {
-            if let Some(key) = std::env::var(env_key).ok().filter(|k| !k.is_empty()) {
-                return Self {
-                    provider,
-                    model: model.into(),
+
+        // Discovery uses the default model even when a provider override exists.
+        PROVIDERS
+            .iter()
+            .filter(|p| p.auto)
+            .find_map(|p| {
+                let key = read(p.key_env).filter(|key| !key.is_empty())?;
+                Some(Self {
+                    provider: p.provider,
+                    model: p.model.to_owned(),
                     api_key: Some(key),
-                    base_url: base.map(str::to_string),
-                };
-            }
-        }
-        Self::mock()
+                    base_url: p.base_url.map(str::to_owned),
+                })
+            })
+            .unwrap_or_else(Self::mock)
     }
 
     #[must_use]
@@ -469,4 +492,58 @@ fn wrap_live_output(
         (prompt.len() / 4) as i32,
         (raw_text.len() / 4) as i32,
     )
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_aliases_and_defaults_agree() {
+        for p in PROVIDERS {
+            for alias in p.names {
+                let cfg = LlmConfig::resolve(|k| {
+                    (k == "SPECTER_LLM_PROVIDER").then(|| alias.to_uppercase())
+                });
+                assert_eq!(cfg.provider, p.provider);
+                assert_eq!(LlmProviderKind::parse(alias), p.provider);
+                assert_eq!(cfg.provider.as_str(), p.names[0]);
+                assert_eq!(cfg.model, p.model);
+                assert_eq!(cfg.base_url.as_deref(), p.base_url);
+                assert!(cfg.api_key.is_none());
+            }
+        }
+        let custom = LlmConfig::resolve(|k| {
+            [
+                ("SPECTER_LLM_PROVIDER", " ollama "),
+                ("OPENAI_COMPAT_MODEL", "custom"),
+                ("OPENAI_COMPAT_BASE_URL", "http://localhost:11434"),
+            ]
+            .into_iter()
+            .find(|(key, _)| *key == k)
+            .map(|(_, v)| v.to_string())
+        });
+        assert_eq!(custom.model, "custom");
+        assert_eq!(custom.base_url.as_deref(), Some("http://localhost:11434"));
+    }
+
+    #[test]
+    fn discovery_respects_priority_and_opt_in() {
+        let available = |key: &str| {
+            ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"]
+                .contains(&key)
+                .then(|| key.to_owned())
+        };
+        let automatic = LlmConfig::resolve(available);
+        assert_eq!(automatic.provider, LlmProviderKind::Anthropic);
+        assert_eq!(automatic.model, "claude-sonnet-4-20250514");
+        let unknown = LlmConfig::resolve(|k| {
+            (k == "SPECTER_LLM_PROVIDER")
+                .then(|| "unknown".to_string())
+                .or_else(|| available(k))
+        });
+        assert_eq!(unknown.provider, LlmProviderKind::Mock);
+        let disabled = LlmConfig::resolve(|k| (k == "MOONSHOT_API_KEY").then(|| k.to_owned()));
+        assert_eq!(disabled.provider, LlmProviderKind::Mock);
+    }
 }

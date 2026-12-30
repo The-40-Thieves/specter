@@ -311,8 +311,8 @@ impl SpecterMcpServer {
             Ok(d) => d,
             Err(e) => return json!({ "ok": false, "error": e }).to_string(),
         };
-        match db
-            .create_project(
+        crate::format_tool_result(
+            db.create_project(
                 &self.state.default_ctx,
                 &p.slug,
                 &p.name,
@@ -320,11 +320,8 @@ impl SpecterMcpServer {
                 p.journey_type.as_deref().unwrap_or("new_build"),
                 p.repo_url.as_deref(),
             )
-            .await
-        {
-            Ok(proj) => serde_json::to_string_pretty(&proj).unwrap_or_default(),
-            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
-        }
+            .await,
+        )
     }
 
     #[tool(
@@ -570,4 +567,31 @@ pub async fn serve_stdio(
     let running = server.serve(stdio()).await?;
     let _ = running.waiting().await?;
     Ok(())
+}
+
+/// Keep successful payloads directly deserializable by MCP consumers.
+/// Errors use the same envelope across the database-backed tools.
+fn format_tool_result<T: serde::Serialize, E: std::fmt::Display>(result: Result<T, E>) -> String {
+    let encoded = result
+        .map_err(|error| error.to_string())
+        .and_then(|value| serde_json::to_string_pretty(&value).map_err(|error| error.to_string()));
+    encoded.unwrap_or_else(|error| serde_json::json!({ "ok": false, "error": error }).to_string())
+}
+
+#[cfg(test)]
+mod response_tests {
+    use super::format_tool_result;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn database_tools_return_unwrapped_success_and_structured_failure() {
+        let rows = json!([{"id": 1}]);
+        let ok = format_tool_result(Ok::<_, String>(&rows));
+        assert_eq!(serde_json::from_str::<Value>(&ok).unwrap(), rows);
+        let err = format_tool_result(Err::<Value, _>("unavailable"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&err).unwrap(),
+            json!({"ok":false,"error":"unavailable"})
+        );
+    }
 }

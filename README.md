@@ -91,6 +91,8 @@ specter mcp                                   # rmcp 3.17.1 stdio MCP server (20
 
 ## Architecture & Development
 
+Start with the [contributor guide](CONTRIBUTING.md) for local setup, dependency changes, scoring assumptions and the review checklist.
+
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Crate map, RLS tenant isolation, and provenance envelopes.
 - [docs/LOCAL_TOOLCHAIN_INTEGRATION.md](docs/LOCAL_TOOLCHAIN_INTEGRATION.md) — Local CLI & coding-tool integrations.
 - [NOTICE](NOTICE) — Attribution to upstream Apache-2.0 projects in **The-40-Thieves**.
@@ -102,6 +104,7 @@ Use a disposable PostgreSQL 17 database with the roles above. The Rust integrati
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 cargo test --workspace --locked
 cargo run --locked --bin specter -- scan .
 cargo run --locked --bin specter -- graph .

@@ -42,11 +42,16 @@ pub struct WorkOrderToolParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct RunCodingAgentParams {
-    pub runner: String, // claude | codex | grok | hermes | mock
+    pub runner: String, // claude | codex | grok | hermes | acp | opencode-acp | mock
     pub story_code: String,
     pub prompt: String,
     pub repo_path: Option<String>,
     pub execute: Option<bool>,
+    pub use_worktree: Option<bool>,
+    pub verify_cmd: Option<Vec<String>>,
+    pub auto_commit: Option<bool>,
+    pub auto_pr: Option<bool>,
+    pub acp_command: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -76,4 +81,24 @@ pub struct SyncConnectorParams {
     pub target: String, // Jira project_key | GitLab group/repo | Slack channel
     pub title: Option<String>,
     pub body: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SymbolGraphParams {
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RunRecipeParams {
+    pub recipe_id: String,
+    pub path: Option<String>,
+    pub execute: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AttestAgentDecisionParams {
+    pub tool_name: String,
+    pub resource: Option<String>,
+    pub input_payload: Option<String>,
+    pub policy_decision: Option<String>, // allow | deny
 }

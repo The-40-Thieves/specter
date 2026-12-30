@@ -6,6 +6,7 @@ mod metrics;
 pub mod passkey;
 pub(crate) mod rbac;
 mod routes;
+pub(crate) mod vmcp;
 
 use auth::{AuthConfig, authenticate_async};
 use axum::{

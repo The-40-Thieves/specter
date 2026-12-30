@@ -277,4 +277,32 @@ async fn full_http_api_rbac_metrics_and_workflows() {
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["link"]["provider"], "slack");
+
+    // 8. Tree-sitter Symbol Graph, Refactoring Recipes, agent-decision/v0.1, and vMCP Gateway
+    let (st, _, body) = send_json(&app, "GET", &format!("/api/v1/projects/{pid}/symbol-graph?path=../specter-core/src"), "viewer", None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(serde_json::from_str::<Value>(&body).unwrap()["symbol_graph"]["symbol_count"].as_u64().unwrap() > 0);
+
+    let (st, _, body) = send_json(&app, "GET", "/api/v1/recipes", "viewer", None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["recipes"].as_array().unwrap().len(), 8);
+
+    let (st, _, body) = send_json(&app, "POST", &format!("/api/v1/projects/{pid}/recipes/run"), "owner", Some(json!({ "recipe_id": "rust-fmt", "dry_run": true }))).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["result"]["status"], "dry_run");
+
+    // Viewer denied mutating vMCP tool (signed deny recorded)
+    let (st, _, _) = send_json(&app, "POST", "/api/v1/vmcp/call", "viewer", Some(json!({ "server_slug": "specter-self", "tool_name": "veil_scan", "mode": "write", "arguments": { "text": "ok" } }))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Owner allowed vMCP call with SpecterVeil PII tokenization + verifiable TransparencyBundle
+    let (st, _, body) = send_json(&app, "POST", "/api/v1/vmcp/call", "owner", Some(json!({ "server_slug": "specter-self", "tool_name": "veil_scan", "arguments": { "text": "mail alice@example.com" } }))).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let vmcp_v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(vmcp_v["veil_action"], "tokenize");
+    let bundle = vmcp_v["transparency_bundle"].clone();
+
+    let (st, _, body) = send_json(&app, "POST", "/api/v1/provenance/bundle/verify", "viewer", Some(json!({ "bundle": bundle }))).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["valid"], true);
 }

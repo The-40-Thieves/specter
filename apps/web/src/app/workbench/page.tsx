@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { enterpriseApi } from "@/lib/api-enterprise";
+import { VmcpAndRecipesPanel } from "@/components/VmcpAndRecipesPanel";
 
 export default function WorkbenchPage() {
   const [projectId, setProjectId] = useState("");
@@ -91,6 +92,7 @@ export default function WorkbenchPage() {
             <option value="codex">OpenAI Codex CLI</option>
             <option value="grok">Grok Build CLI</option>
             <option value="hermes">Hermes Agent CLI</option>
+            <option value="acp">OpenCode ACP (JSON-RPC)</option>
             <option value="mock">Mock Simulator</option>
           </select>
           <input value={story} onChange={(e) => setStory(e.target.value)} placeholder="WO-001" className="rounded border border-border bg-elevated px-3 py-2 text-sm" />
@@ -101,6 +103,8 @@ export default function WorkbenchPage() {
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} className="w-full rounded border border-border bg-elevated px-3 py-2 text-sm" />
         {agentOut && <pre className="overflow-x-auto rounded border border-border bg-elevated p-3 text-xs">{agentOut}</pre>}
       </section>
+
+      <VmcpAndRecipesPanel projectId={projectId} repoPath={repoPath} />
     </div>
   );
 }

@@ -12,9 +12,10 @@ mod tools_enterprise;
 mod tools_impl;
 
 use params_enterprise::{
-    CodeGraphParams, VeilScanParams, DiscoverToolsParams, RoadmapToolParams,
-    RunCodingAgentParams, ReviewBoardParams, RunSecurityToolsParams, ServiceHubParams,
-    SyncConnectorParams, TemplatesFrameworksParams, WorkOrderToolParams,
+    AttestAgentDecisionParams, CodeGraphParams, DiscoverToolsParams, ReviewBoardParams,
+    RoadmapToolParams, RunCodingAgentParams, RunRecipeParams, RunSecurityToolsParams,
+    ServiceHubParams, SymbolGraphParams, SyncConnectorParams, TemplatesFrameworksParams,
+    VeilScanParams, WorkOrderToolParams,
 };
 
 use params::{
@@ -354,6 +355,24 @@ impl SpecterMcpServer {
     #[tool(description = "Sync Jira issue, GitLab repository, or Slack notification (dry-run when provider token is unset).")]
     async fn specter_sync_connector(&self, Parameters(p): Parameters<SyncConnectorParams>) -> String {
         self.handle_sync_connector(p).await
+    }
+
+    #[tool(description = "Build Tree-sitter symbol-level call graph with blast radius, dead symbols, and optional SCIP JSON ingestion.")]
+    async fn specter_symbol_graph(&self, Parameters(p): Parameters<SymbolGraphParams>) -> String {
+        self.handle_symbol_graph(p).await
+    }
+
+    #[tool(description = "Preview or execute a deterministic AST refactoring recipe (clippy, rustfmt, ruff, biome, eslint, gofmt, OpenRewrite).")]
+    async fn specter_run_recipe(&self, Parameters(p): Parameters<RunRecipeParams>) -> String {
+        self.handle_run_recipe(p).await
+    }
+
+    #[tool(description = "Sign an agent-decision/v0.1 in-toto v1 DSSE attestation and RFC 6962 TransparencyBundle.")]
+    async fn specter_attest_agent_decision(
+        &self,
+        Parameters(p): Parameters<AttestAgentDecisionParams>,
+    ) -> String {
+        self.handle_attest_agent_decision(p).await
     }
 }
 

@@ -3,15 +3,22 @@
 //! and deterministic offline Mock mode.
 //! Every call passes through always-on SpecterVeil and records SHA-256 prompt/output digests.
 
+pub mod acp_runner;
 pub mod coding_agent;
 pub mod review_board;
+pub mod worktree;
 mod mock;
 
+pub use acp_runner::{AcpRunConfig, AcpRunOutput, build_acp_request_frames, run_acp_session};
 pub use coding_agent::{
     CodingAgentRequest, CodingAgentResult, WorkOrderBatchNode, compute_batch_execution_layers,
     run_work_order_agent,
 };
 pub use review_board::{BoardMemberVote, ReviewBoardReport, run_review_board};
+pub use worktree::{
+    WorktreeHandle, commit_and_optional_pr, create_isolated_worktree, remove_isolated_worktree,
+    run_verify_in_worktree,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

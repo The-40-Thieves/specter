@@ -90,6 +90,18 @@ enum Commands {
         #[arg(long, default_value = "table")]
         format: String,
     },
+    /// Build Tree-sitter symbol-level call graph with blast radius, dead symbols, and SCIP JSON ingest.
+    Symbols {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long, default_value = "table")]
+        format: String,
+    },
+    /// List or execute deterministic AST refactoring recipes (clippy, ruff, biome, OpenRewrite).
+    Recipes {
+        #[command(subcommand)]
+        action: RecipesAction,
+    },
     /// Inspect a file through always-on SpecterVeil PII/secret protection.
     Veil {
         file: PathBuf,
@@ -125,6 +137,18 @@ enum ToolsAction {
 }
 
 #[derive(Debug, Subcommand)]
+enum RecipesAction {
+    List,
+    Run {
+        recipe_id: String,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long, default_value_t = false)]
+        execute: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum AgentAction {
     Run {
         #[arg(long)]
@@ -137,6 +161,16 @@ enum AgentAction {
         repo: PathBuf,
         #[arg(long, default_value_t = false)]
         execute: bool,
+        #[arg(long, default_value_t = false)]
+        worktree: bool,
+        #[arg(long)]
+        verify: Option<String>,
+        #[arg(long, default_value_t = false)]
+        auto_commit: bool,
+        #[arg(long, default_value_t = false)]
+        auto_pr: bool,
+        #[arg(long)]
+        acp_command: Option<String>,
     },
 }
 
@@ -383,6 +417,15 @@ async fn main() -> Result<()> {
         Commands::Graph { path, format } => {
             extra_cmds::cmd_graph(&path, &format)?;
         }
+        Commands::Symbols { path, format } => {
+            extra_cmds::cmd_symbols(&path, &format)?;
+        }
+        Commands::Recipes { action: RecipesAction::List } => {
+            extra_cmds::cmd_recipes_list()?;
+        }
+        Commands::Recipes { action: RecipesAction::Run { recipe_id, path, execute } } => {
+            extra_cmds::cmd_recipes_run(&recipe_id, &path, execute)?;
+        }
         Commands::Veil { file, mode } => {
             extra_cmds::cmd_veil(&file, &mode)?;
         }
@@ -390,9 +433,9 @@ async fn main() -> Result<()> {
             extra_cmds::cmd_review_board(&artifact_json)?;
         }
         Commands::Agent {
-            action: AgentAction::Run { runner, story, prompt, repo, execute },
+            action: AgentAction::Run { runner, story, prompt, repo, execute, worktree, verify, auto_commit, auto_pr, acp_command },
         } => {
-            extra_cmds::cmd_agent_run(&runner, &story, &prompt, &repo, execute)?;
+            extra_cmds::cmd_agent_run(&runner, &story, &prompt, &repo, execute, worktree, verify.as_deref(), auto_commit, auto_pr, acp_command.as_deref())?;
         }
         Commands::Integrate { action: IntegrateAction::Status } => {
             integrate::cmd_integrate_status()?;

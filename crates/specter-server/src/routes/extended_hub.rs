@@ -301,6 +301,11 @@ pub(crate) async fn run_coding_agent_batch(
             prompt: format!("{}\n{}", wo.title, wo.description),
             repo_path: repo_path.clone(),
             dry_run,
+            use_worktree: true,
+            verify_cmd: None,
+            auto_commit: false,
+            auto_pr: false,
+            acp_command: None,
         });
         let out_val = serde_json::to_value(&res).unwrap_or(json!({}));
         let in_val = json!({ "mode": mode, "dry_run": dry_run, "story_code": wo.code });

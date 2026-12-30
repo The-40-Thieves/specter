@@ -3,7 +3,8 @@
 
 use anyhow::Result;
 use specter_analyzer::{
-    analyze_knowledge_graph, discover_local_toolchain, run_local_security_scanners,
+    analyze_knowledge_graph, analyze_symbol_graph, builtin_refactoring_recipes,
+    discover_local_toolchain, run_local_security_scanners, run_refactoring_recipe,
 };
 use specter_core::veil::{VeilMode, veil_process};
 use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
@@ -92,19 +93,69 @@ pub fn cmd_review_board(artifact_json: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn cmd_symbols(path: &Path, format: &str) -> Result<()> {
+    let report = analyze_symbol_graph(path);
+    if format == "json" {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    println!(
+        "Specter Symbol Graph — {} symbols, {} edges, scip_imported={} ({} scip symbols), {} dead candidates",
+        report.symbol_count,
+        report.edge_count,
+        report.scip_imported,
+        report.scip_symbols,
+        report.dead_symbols.len()
+    );
+    for s in report.top_symbols.iter().take(12) {
+        println!("  blast={:<2} callers={:<2} callees={:<2} {:<10} {}:{} ({})", s.blast_radius, s.callers, s.callees, s.kind, s.file, s.line, s.name);
+    }
+    Ok(())
+}
+
+pub fn cmd_recipes_list() -> Result<()> {
+    let recipes = builtin_refactoring_recipes();
+    println!("Specter Deterministic Refactoring Recipes ({})", recipes.len());
+    for r in recipes {
+        let mark = if r.tool_installed { "READY" } else { "missing" };
+        println!("  {:<24} {:<10} [{:<7}] {}", r.id, r.language, mark, r.description);
+    }
+    Ok(())
+}
+
+pub fn cmd_recipes_run(recipe_id: &str, path: &Path, execute: bool) -> Result<()> {
+    let res = run_refactoring_recipe(path, recipe_id, !execute);
+    println!("{}", serde_json::to_string_pretty(&res)?);
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn cmd_agent_run(
     runner: &str,
     story_code: &str,
     prompt: &str,
     repo: &Path,
     execute: bool,
+    use_worktree: bool,
+    verify: Option<&str>,
+    auto_commit: bool,
+    auto_pr: bool,
+    acp_command: Option<&str>,
 ) -> Result<()> {
+    let verify_cmd = verify
+        .map(|s| s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .filter(|v| !v.is_empty());
     let res = run_work_order_agent(&CodingAgentRequest {
         runner: runner.to_string(),
         story_code: story_code.to_string(),
         prompt: prompt.to_string(),
         repo_path: repo.display().to_string(),
         dry_run: !execute,
+        use_worktree,
+        verify_cmd,
+        auto_commit,
+        auto_pr,
+        acp_command: acp_command.map(str::to_string),
     });
     println!("{}", serde_json::to_string_pretty(&res)?);
     Ok(())

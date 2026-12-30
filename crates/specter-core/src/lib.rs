@@ -1,6 +1,7 @@
 //! Specter core domain, stage-gated pipeline state machine, RTM DAG,
 //! Ed25519 + DSSE/in-toto provenance, hash-chained audit ledger, and secret redaction.
 
+pub mod agent_attestation;
 pub mod catalog;
 pub mod context;
 pub mod veil;
@@ -13,6 +14,11 @@ pub mod redact;
 pub mod rtm;
 pub mod vault;
 
+pub use agent_attestation::{
+    AGENT_DECISION_PREDICATE_TYPE, AgentDecisionInput, TRANSPARENCY_BUNDLE_VERSION,
+    TransparencyBundle, build_transparency_bundle, sign_agent_decision_attestation,
+    verify_transparency_bundle,
+};
 pub use catalog::{
     FrameworkCoverage, IndustryFramework, ModernizationTemplate, builtin_industry_frameworks,
     builtin_modernization_templates, compute_framework_coverage,

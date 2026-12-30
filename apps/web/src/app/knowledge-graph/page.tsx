@@ -3,11 +3,22 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { enterpriseApi, type KnowledgeGraphReport } from "@/lib/api-enterprise";
+import { extendedApi } from "@/lib/api-extended";
+
+type SymbolSummary = {
+  symbol_count: number;
+  edge_count: number;
+  scip_imported: boolean;
+  scip_symbols: number;
+  top_symbols: Array<{ id: string; name: string; kind: string; file: string; line: number; callers: number; callees: number; blast_radius: number }>;
+  dead_symbols: Array<{ id: string; name: string; kind: string; file: string; line: number }>;
+};
 
 export default function KnowledgeGraphPage() {
   const [projectId, setProjectId] = useState("");
   const [repoPath, setRepoPath] = useState("E:/Projects/specter");
   const [graph, setGraph] = useState<KnowledgeGraphReport | null>(null);
+  const [symbols, setSymbols] = useState<SymbolSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,8 +36,12 @@ export default function KnowledgeGraphPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await enterpriseApi.knowledgeGraph(projectId, repoPath);
+      const [res, symRes] = await Promise.all([
+        enterpriseApi.knowledgeGraph(projectId, repoPath),
+        extendedApi.symbolGraph(projectId, repoPath),
+      ]);
       setGraph(res.graph);
+      setSymbols(symRes.symbol_graph);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to analyze graph");
     } finally {
@@ -91,6 +106,33 @@ export default function KnowledgeGraphPage() {
               </tbody>
             </table>
           </section>
+          {symbols && (
+            <section className="rounded-xl border border-border bg-surface p-5 space-y-4 overflow-x-auto">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">Tree-sitter Symbol Call Graph</h2>
+                <div className="text-xs text-muted">
+                  {symbols.symbol_count} symbols · {symbols.edge_count} call edges · SCIP: {symbols.scip_imported ? `imported (${symbols.scip_symbols})` : "none"} · {symbols.dead_symbols.length} dead candidates
+                </div>
+              </div>
+              <table className="w-full text-left text-xs">
+                <thead className="text-muted border-b border-border">
+                  <tr><th className="py-2 pr-4">Symbol</th><th className="pr-4">Kind</th><th className="pr-4">File</th><th className="pr-4">Callers</th><th className="pr-4">Callees</th><th>Blast Radius</th></tr>
+                </thead>
+                <tbody>
+                  {symbols.top_symbols.slice(0, 15).map((s) => (
+                    <tr key={s.id} className="border-b border-border/50">
+                      <td className="py-2 pr-4 font-mono">{s.name}</td>
+                      <td className="pr-4 text-muted">{s.kind}</td>
+                      <td className="pr-4 font-mono">{s.file}:{s.line}</td>
+                      <td className="pr-4">{s.callers}</td>
+                      <td className="pr-4">{s.callees}</td>
+                      <td className="font-semibold">{s.blast_radius}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
         </div>
       )}
     </div>

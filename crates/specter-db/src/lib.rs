@@ -163,6 +163,20 @@ impl SpecterDb {
         Ok(map_audit_row(&row))
     }
 
+    /// Convenience helper to append a single hash-chained audit event in its own tenant tx.
+    pub async fn append_audit_event(
+        &self,
+        ctx: &TenantContext,
+        project_id: Option<Uuid>,
+        event_type: &str,
+        payload_json: &Value,
+    ) -> Result<AuditLedgerEntry, DbError> {
+        let mut tx = self.begin_tenant_tx(ctx).await?;
+        let entry = Self::append_audit_tx(&mut tx, ctx, project_id, event_type, payload_json).await?;
+        tx.commit().await?;
+        Ok(entry)
+    }
+
     pub async fn list_audit_ledger(
         &self,
         ctx: &TenantContext,

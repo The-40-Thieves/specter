@@ -99,4 +99,16 @@ export const extendedApi = {
   importRoadmapItems: (roadmapId: string, raw_text: string) =>
     xfetch<{ imported_count: number }>(`/api/v1/roadmaps/${roadmapId}/import`, { method: "POST", body: JSON.stringify({ raw_text }) }),
   metricsJson: () => xfetch<{ requests_total: number; errors_total: number; avg_latency_ms: number }>("/api/v1/metrics/json"),
+
+  // Tree-sitter Symbol Graph (+SCIP), Refactoring Recipes & Virtual MCP Gateway (vMCP)
+  symbolGraph: (projectId: string, path: string) =>
+    xfetch<{ symbol_graph: { symbol_count: number; edge_count: number; scip_imported: boolean; scip_symbols: number; top_symbols: Array<{ id: string; name: string; kind: string; file: string; line: number; callers: number; callees: number; blast_radius: number }>; dead_symbols: Array<{ id: string; name: string; kind: string; file: string; line: number }> } }>(`/api/v1/projects/${projectId}/symbol-graph?path=${encodeURIComponent(path)}`),
+  listRecipes: () =>
+    xfetch<{ recipes: Array<{ id: string; name: string; language: string; tool: string; description: string; tool_installed: boolean }> }>("/api/v1/recipes"),
+  runRecipe: (projectId: string, body: { recipe_id: string; repo_path?: string; dry_run?: boolean }) =>
+    xfetch<{ result: { recipe_id: string; status: string; command_preview: string[]; changed_files: string[]; stdout_excerpt: string } }>(`/api/v1/projects/${projectId}/recipes/run`, { method: "POST", body: JSON.stringify(body) }),
+  vmcpServers: () =>
+    xfetch<{ servers: Array<{ slug: string; name: string; transport: string; builtin: boolean }> }>("/api/v1/vmcp/servers"),
+  vmcpCall: (body: { server_slug: string; tool_name: string; arguments: Record<string, unknown>; mode?: string }) =>
+    xfetch<{ ok: boolean; veil_action: string; result: unknown; transparency_bundle: { leaf_sha256: string; inclusion_root: string; log_origin: string } }>("/api/v1/vmcp/call", { method: "POST", body: JSON.stringify(body) }),
 };

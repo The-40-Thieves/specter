@@ -4,11 +4,13 @@
 
 pub mod knowledge_graph;
 pub mod pqc_and_nist;
+pub mod recipes;
 pub mod repo_scan;
 mod repo_scoring;
 pub mod score_types;
 pub mod sql_pipeline;
 pub mod sql_planner;
+pub mod symbol_graph;
 pub mod toolchain;
 
 pub use knowledge_graph::{
@@ -16,6 +18,9 @@ pub use knowledge_graph::{
     analyze_knowledge_graph, semantic_diff,
 };
 pub use pqc_and_nist::{compare_score_reports, render_score_report_html, scan_pqc_lines};
+pub use recipes::{
+    RecipeRunResult, RefactoringRecipe, builtin_refactoring_recipes, run_refactoring_recipe,
+};
 pub use repo_scan::{AnalyzerError, scan_repository};
 pub use score_types::{
     DimensionScores, Finding, HealthDimensions, NistCsfBreakdown, PqcFinding, QuickWin,
@@ -28,6 +33,7 @@ pub use sql_planner::{
     ColumnDef, MigrationPlanOutput, MigrationRisk, SchemaGraph, SqlDialectKind, SqlPlannerError,
     TableDef, plan_sql_migration,
 };
+pub use symbol_graph::{SymbolEdge, SymbolGraphReport, SymbolNode, analyze_symbol_graph};
 pub use toolchain::{
     AgentConfigStatus, DiscoveredTool, LocalToolchainReport, NormalizedSecurityFinding,
     SecurityScanSuiteResult, ToolExecutionStatus, discover_local_toolchain, find_cli,

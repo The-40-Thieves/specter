@@ -2,17 +2,20 @@
 
 use crate::SpecterMcpServer;
 use crate::params_enterprise::{
-    CodeGraphParams, VeilScanParams, RoadmapToolParams, RunCodingAgentParams,
-    ReviewBoardParams, RunSecurityToolsParams, ServiceHubParams, SyncConnectorParams,
-    TemplatesFrameworksParams, WorkOrderToolParams,
+    AttestAgentDecisionParams, CodeGraphParams, ReviewBoardParams, RoadmapToolParams,
+    RunCodingAgentParams, RunRecipeParams, RunSecurityToolsParams, ServiceHubParams,
+    SymbolGraphParams, SyncConnectorParams, TemplatesFrameworksParams, VeilScanParams,
+    WorkOrderToolParams,
 };
 use serde_json::json;
 use specter_analyzer::{
-    analyze_knowledge_graph, discover_local_toolchain, run_local_security_scanners,
+    analyze_knowledge_graph, analyze_symbol_graph, discover_local_toolchain,
+    run_local_security_scanners, run_refactoring_recipe,
 };
 use specter_connectors::{GitLabClient, JiraClient, SlackClient};
 use specter_core::{
-    builtin_industry_frameworks, builtin_modernization_templates,
+    AgentDecisionInput, build_transparency_bundle, builtin_industry_frameworks,
+    builtin_modernization_templates, sign_agent_decision_attestation,
     veil::{VeilMode, veil_process},
 };
 use specter_db::{NewService, NewWorkOrder};
@@ -114,6 +117,11 @@ impl SpecterMcpServer {
             prompt: p.prompt,
             repo_path: p.repo_path.unwrap_or_else(|| ".".into()),
             dry_run: !p.execute.unwrap_or(false),
+            use_worktree: p.use_worktree.unwrap_or(false),
+            verify_cmd: p.verify_cmd,
+            auto_commit: p.auto_commit.unwrap_or(false),
+            auto_pr: p.auto_pr.unwrap_or(false),
+            acp_command: p.acp_command,
         });
         serde_json::to_string_pretty(&res).unwrap_or_default()
     }
@@ -252,5 +260,51 @@ impl SpecterMcpServer {
             }
         }
         json!({ "ok": true, "provider": provider, "external_id": ext_id, "external_url": ext_url, "status": status }).to_string()
+    }
+
+    pub(crate) async fn handle_symbol_graph(&self, p: SymbolGraphParams) -> String {
+        let target = p.path.unwrap_or_else(|| ".".into());
+        let report = analyze_symbol_graph(Path::new(&target));
+        serde_json::to_string_pretty(&report).unwrap_or_default()
+    }
+
+    pub(crate) async fn handle_run_recipe(&self, p: RunRecipeParams) -> String {
+        let target = p.path.unwrap_or_else(|| ".".into());
+        let res = run_refactoring_recipe(Path::new(&target), &p.recipe_id, !p.execute.unwrap_or(false));
+        serde_json::to_string_pretty(&res).unwrap_or_default()
+    }
+
+    pub(crate) async fn handle_attest_agent_decision(&self, p: AttestAgentDecisionParams) -> String {
+        let raw_in = p.input_payload.unwrap_or_default();
+        let shielded = veil_process(&raw_in, VeilMode::Reversible);
+        let input_sha = specter_jcs::sha256_hex_bytes(shielded.transformed.as_bytes());
+        let decision = p.policy_decision.unwrap_or_else(|| "allow".into());
+        let input = AgentDecisionInput {
+            org_id: self.state.default_ctx.org_id,
+            agent_id: "specter-mcp".into(),
+            delegated_principal: self.state.default_ctx.actor_id.clone(),
+            actor_role: self.state.default_ctx.actor_role.as_str().to_string(),
+            resource: p.resource.unwrap_or_else(|| format!("mcp://specter/{}", p.tool_name)),
+            tool_name: p.tool_name,
+            input_sha256: input_sha,
+            output_sha256: None,
+            policy_decision: decision,
+            policy_bundle_sha256: None,
+            veil_action: shielded.action.as_str().to_string(),
+            trace_id: Uuid::now_v7().to_string(),
+            decided_at: chrono::Utc::now(),
+        };
+        match sign_agent_decision_attestation(&self.state.signer, &input)
+            .and_then(|(env, sig)| build_transparency_bundle(&env, "specter.local/mcp/v1", &[]).map(|b| (env, sig, b)))
+        {
+            Ok((env, sig_hex, bundle)) => json!({
+                "ok": true,
+                "signature_hex": sig_hex,
+                "attestation": env,
+                "transparency_bundle": bundle,
+            })
+            .to_string(),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        }
     }
 }

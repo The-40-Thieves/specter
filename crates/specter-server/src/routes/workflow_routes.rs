@@ -386,6 +386,11 @@ pub(crate) async fn run_coding_agent_endpoint(
         prompt: req.prompt.clone(),
         repo_path: req.repo_path.unwrap_or_else(|| ".".into()),
         dry_run: req.dry_run.unwrap_or(true),
+        use_worktree: false,
+        verify_cmd: None,
+        auto_commit: false,
+        auto_pr: false,
+        acp_command: None,
     };
     let result = run_work_order_agent(&input);
     let output_val = serde_json::to_value(&result).unwrap_or(json!({}));

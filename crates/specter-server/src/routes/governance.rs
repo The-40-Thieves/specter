@@ -1,4 +1,4 @@
-use crate::{ApiError, AppState, auth_ctx};
+use crate::{ApiError, AppState, auth_ctx, rbac::require_writer};
 use axum::{
     Json,
     extract::{Path, State},
@@ -91,6 +91,7 @@ pub(crate) async fn register_passkey(
     Json(req): Json<RegisterPasskeyReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let alg = req.algorithm.as_deref().unwrap_or("ed25519");
     if alg != "ed25519" && alg != "es256" {
         return Err(ApiError(
@@ -146,6 +147,7 @@ pub(crate) async fn record_commit_provenance(
     Json(req): Json<CommitProvenanceReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
     let (env, sig_hex) = sign_delivery_attestation(
         &state.signer,
         &DeliveryAttestationInput {

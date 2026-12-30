@@ -8,6 +8,7 @@ mod workflow_routes;
 mod governance;
 mod pipeline;
 mod projects;
+mod vmcp_routes;
 
 use crate::AppState;
 use axum::{
@@ -202,5 +203,14 @@ pub(crate) fn api_router(state: AppState) -> Router {
         .route("/api/v1/analytics/insights", get(enterprise_hub::get_insights))
         .route("/api/v1/connectors/catalog", get(enterprise_hub::get_connector_catalog))
         .route("/api/v1/integrations/ide-configs", get(enterprise_hub::get_ide_configs))
+        // Virtual MCP Gateway (vMCP), Symbol Graph (+SCIP), Refactoring Recipes & agent-decision/v0.1
+        .route("/api/v1/vmcp/servers", get(vmcp_routes::list_vmcp_servers))
+        .route("/api/v1/vmcp/tools", post(vmcp_routes::list_vmcp_tools))
+        .route("/api/v1/vmcp/call", post(vmcp_routes::call_vmcp_tool))
+        .route("/api/v1/projects/{id}/symbol-graph", get(vmcp_routes::get_symbol_graph))
+        .route("/api/v1/recipes", get(vmcp_routes::list_recipes))
+        .route("/api/v1/projects/{id}/recipes/run", post(vmcp_routes::run_recipe))
+        .route("/api/v1/provenance/agent-decision", post(vmcp_routes::sign_agent_decision_endpoint))
+        .route("/api/v1/provenance/bundle/verify", post(vmcp_routes::verify_bundle_endpoint))
         .with_state(state)
 }

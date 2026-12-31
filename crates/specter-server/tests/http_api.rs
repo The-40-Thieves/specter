@@ -74,7 +74,7 @@ async fn full_http_api_rbac_metrics_and_workflows() {
 
     let state = AppState {
         db,
-        auth: AuthConfig::from_env(),
+        auth: AuthConfig::personal(PERSONAL_ORG_ID),
         signer: Arc::new(Ed25519Signer::generate("http-test-v1").unwrap()),
         vault: TenantVault::from_master_bytes([7u8; 32]),
         llm: LlmRouter::new(LlmConfig::mock()).unwrap(),

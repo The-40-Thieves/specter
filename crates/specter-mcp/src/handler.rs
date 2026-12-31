@@ -7,16 +7,16 @@ use crate::{
 };
 use rmcp::{
     ErrorData as McpError, RoleServer,
-    handler::server::ServerHandler,
+    handler::server::{ServerHandler, tool::ToolCallContext},
     model::{
-        CancelTaskParams, ContentBlock, ExtensionCapabilities, GetPromptRequestParams,
-        GetPromptResponse, GetPromptResult, GetSkillRequestParams, GetSkillResult, GetTaskParams,
-        GetTaskResult, JsonObject, ListPromptsResult, ListResourceTemplatesResult,
-        ListResourcesResult, ListSkillsResult, PaginatedRequestParams, Prompt, PromptArgument,
-        PromptMessage, ReadResourceDirectoryRequestParams, ReadResourceDirectoryResult,
-        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, ResourceTemplate, Role, ServerCapabilities, ServerConfig,
-        UpdateTaskParams,
+        CallToolRequestParams, CallToolResponse, CancelTaskParams, ContentBlock,
+        ExtensionCapabilities, GetPromptRequestParams, GetPromptResponse, GetPromptResult,
+        GetSkillRequestParams, GetSkillResult, GetTaskParams, GetTaskResult, JsonObject,
+        ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult,
+        PaginatedRequestParams, Prompt, PromptArgument, PromptMessage,
+        ReadResourceDirectoryRequestParams, ReadResourceDirectoryResult, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ResourceTemplate,
+        Role, ServerCapabilities, ServerConfig, UpdateTaskParams,
     },
     service::RequestContext,
     tool_handler,
@@ -45,6 +45,19 @@ impl ServerHandler for SpecterMcpServer {
         ServerConfig::new(caps).with_instructions(
             "Specter is an enterprise spec-first AI software factory. Discover SEP-2640 skills (`skills/list` / `skills/get`), read approved App Context before implementing, evaluate Regorus policy gates, sign approvals with Ed25519 DSSE, and record delivery provenance linking stories to commits.",
         )
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let (scoped, caller) = self.for_request(&context)?;
+        if let Some(caller) = caller {
+            caller.authorize(&request.name, request.arguments.as_ref())?;
+        }
+        let call = ToolCallContext::new(&scoped, request, context);
+        scoped.tool_router.call(call).await
     }
 
     async fn list_resources(
@@ -118,32 +131,36 @@ impl ServerHandler for SpecterMcpServer {
     async fn get_task(
         &self,
         request: GetTaskParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<GetTaskResult, McpError> {
-        self.tasks.get_task(&request.task_id)
+        let (scoped, _) = self.for_request(&context)?;
+        scoped.tasks.get_task(&request.task_id)
     }
 
     async fn update_task(
         &self,
         request: UpdateTaskParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<(), McpError> {
-        self.tasks
+        let (scoped, _) = self.for_request(&context)?;
+        scoped
+            .tasks
             .update_task(&request.task_id, request.input_responses)
     }
 
     async fn cancel_task(
         &self,
         request: CancelTaskParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<(), McpError> {
-        self.tasks.cancel_task(&request.task_id)
+        let (scoped, _) = self.for_request(&context)?;
+        scoped.tasks.cancel_task(&request.task_id)
     }
 
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
         let uri = request.uri.as_str();
         if uri == UI_PIPELINE_GATE_URI {
@@ -180,7 +197,8 @@ impl ServerHandler for SpecterMcpServer {
             let mut parts = rest.splitn(2, '/');
             let pid_str = parts.next().unwrap_or_default();
             let resource = parts.next().unwrap_or_default();
-            let db = self
+            let (scoped, _) = self.for_request(&context)?;
+            let db = scoped
                 .require_db()
                 .map_err(|e| McpError::internal_error(e, None))?;
             let project_id = Uuid::parse_str(pid_str)
@@ -188,11 +206,11 @@ impl ServerHandler for SpecterMcpServer {
             let json_text = match resource {
                 "context" => {
                     let project = db
-                        .get_project(&self.state.default_ctx, project_id)
+                        .get_project(&scoped.state.default_ctx, project_id)
                         .await
                         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
                     let artifacts = db
-                        .list_artifacts(&self.state.default_ctx, project_id)
+                        .list_artifacts(&scoped.state.default_ctx, project_id)
                         .await
                         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
                     let snap = compile_app_context(&project, &artifacts)
@@ -201,14 +219,14 @@ impl ServerHandler for SpecterMcpServer {
                 }
                 "rtm" => {
                     let links = db
-                        .list_artifact_links(&self.state.default_ctx, project_id)
+                        .list_artifact_links(&scoped.state.default_ctx, project_id)
                         .await
                         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
                     serde_json::to_string_pretty(&links).unwrap_or_default()
                 }
                 "ledger" => {
                     let entries = db
-                        .list_audit_ledger(&self.state.default_ctx, 100)
+                        .list_audit_ledger(&scoped.state.default_ctx, 100)
                         .await
                         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
                     serde_json::to_string_pretty(&entries).unwrap_or_default()

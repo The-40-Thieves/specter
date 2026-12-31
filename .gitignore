@@ -12,6 +12,8 @@ test-results/
 playwright-report/
 
 # Secrets & local state
+/.claude/state/
+/.claude/worktrees/
 .env
 .env.local
 .env.*.local

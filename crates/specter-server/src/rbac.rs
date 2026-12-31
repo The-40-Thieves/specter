@@ -1,6 +1,6 @@
 //! Role-Based Access Control (RBAC) enforcement helpers for HTTP routes.
 
-use crate::ApiError;
+use crate::{ApiError, AppState};
 use axum::http::StatusCode;
 use specter_core::{Role, TenantContext};
 
@@ -37,6 +37,17 @@ pub(crate) fn require_writer(ctx: &TenantContext) -> Result<(), ApiError> {
             Role::Platform,
         ],
     )
+}
+
+/// Require host process execution to be enabled. Roles alone do not grant it.
+pub(crate) fn require_exec(state: &AppState) -> Result<(), ApiError> {
+    if state.auth.exec_allowed() {
+        return Ok(());
+    }
+    Err(ApiError(
+        StatusCode::FORBIDDEN,
+        "command execution is disabled (set SPECTER_ALLOW_REMOTE_EXEC=true to enable)".into(),
+    ))
 }
 
 /// Restrict tenant settings, policies, custom stages, and admin operations.

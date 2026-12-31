@@ -11,7 +11,7 @@
 | Analyzer | `crates/specter-analyzer` | Parallel `tree-sitter` 8-dimension **SpecterScore™** + `sqlparser-rs` DB Migration Planner v1 |
 | LLM Router | `crates/specter-llm` | Provider-agnostic BYOK Router (Gemini, Anthropic, OpenAI, OpenAI-compatible, deterministic Mock) with redaction & SHA-256 provenance digests |
 | Connectors | `crates/specter-connectors` | GitHub & Linear adapters with HTTPS outbound host allowlists & constant-time HMAC-SHA256 webhook verification |
-| MCP Server | `crates/specter-mcp` | Official `rmcp 3.17` server (stdio + `ui://` MCP Apps metadata) |
+| MCP Server | `crates/specter-mcp` | Official `rmcp 3.17` server (stdio + `ui://` MCP Apps metadata). HTTP requests run as the authenticated `McpCaller` |
 | API Server | `crates/specter-server` | Axum 0.8 REST API, `AuthAdapter` (Personal / HS256 JWT / OIDC seam), RFC 9728 OAuth 2.1 metadata, webhook receivers |
 | CLI | `crates/specter-cli` | Single-binary `specter` CLI |
 | MCP Apps | `apps/mcp-apps` | Vite single-file `@modelcontextprotocol/ext-apps` bundles (`pipeline-gate.html`, `specterscore.html`, `skills-explorer.html`) |

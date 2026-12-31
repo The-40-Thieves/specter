@@ -11,14 +11,16 @@ pub(crate) mod vmcp;
 use auth::{AuthConfig, authenticate_async};
 use axum::{
     Json, Router,
-    http::{HeaderMap, StatusCode},
+    extract::{Request, State},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
 };
 use serde_json::json;
 use specter_core::{Ed25519Signer, Role, TenantContext, TenantVault, domain::PERSONAL_ORG_ID};
 use specter_db::{SpecterDb, neon::NeonBranchClient};
 use specter_llm::LlmRouter;
-use specter_mcp::{SpecterMcpState, build_streamable_http_service};
+use specter_mcp::{McpCaller, SpecterMcpState, build_streamable_http_service};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
@@ -65,6 +67,20 @@ pub(crate) async fn auth_ctx(
         .map_err(|e| ApiError(StatusCode::UNAUTHORIZED, e.to_string()))
 }
 
+/// Authenticate `/mcp` exactly like the REST API and bind the caller to the request.
+async fn mcp_auth(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
+    match auth_ctx(req.headers(), &state).await {
+        Ok(ctx) => {
+            req.extensions_mut().insert(McpCaller {
+                ctx,
+                allow_exec: state.auth.exec_allowed(),
+            });
+            next.run(req).await
+        }
+        Err(err) => ([(header::WWW_AUTHENTICATE, "Bearer")], err).into_response(),
+    }
+}
+
 pub fn build_router(state: AppState) -> Router {
     let cors = build_cors_layer();
 
@@ -72,18 +88,16 @@ pub fn build_router(state: AppState) -> Router {
         db: Some(state.db.clone()),
         signer: Arc::clone(&state.signer),
         llm: state.llm.clone(),
+        // Replaced by the authenticated caller on every request.
         default_ctx: TenantContext {
-            org_id: state.auth.personal_org_id,
-            actor_id: "streamable-http-mcp".to_string(),
-            actor_role: if state.auth.personal_mode {
-                Role::Owner
-            } else {
-                Role::Engineer
-            },
+            org_id: PERSONAL_ORG_ID,
+            actor_id: "unauthenticated-mcp".to_string(),
+            actor_role: Role::Viewer,
         },
     };
-    let _ = PERSONAL_ORG_ID;
-    let mcp_service = build_streamable_http_service(mcp_state);
+    let mcp_router = Router::new()
+        .nest_service("/mcp", build_streamable_http_service(mcp_state))
+        .route_layer(from_fn_with_state(state.clone(), mcp_auth));
 
     let router = routes::api_router(state)
         .route("/metrics", axum::routing::get(metrics::metrics_prometheus))
@@ -91,7 +105,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/metrics/json",
             axum::routing::get(metrics::metrics_json),
         )
-        .nest_service("/mcp", mcp_service)
+        .merge(mcp_router)
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024));
     metrics::with_request_telemetry(router, std::time::Duration::from_secs(60))
         .layer(TraceLayer::new_for_http())
@@ -116,6 +130,14 @@ fn build_cors_layer() -> CorsLayer {
 }
 
 pub async fn run_server(addr: SocketAddr, state: AppState) -> Result<(), std::io::Error> {
+    if !state.auth.is_configured() {
+        tracing::warn!(
+            "no authentication configured, so every request will be rejected; set SPECTER_JWT_SECRET or SPECTER_OIDC_JWKS_URL, or SPECTER_PERSONAL_MODE=true for local single-user use"
+        );
+    }
+    if state.auth.personal_mode && !addr.ip().is_loopback() {
+        tracing::warn!(%addr, "personal mode grants owner access to anyone who can reach this address");
+    }
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("specter-server listening on http://{addr} (MCP Streamable HTTP at /mcp)");

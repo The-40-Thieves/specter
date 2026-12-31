@@ -5,7 +5,7 @@
 
 use crate::{
     ApiError, AppState, auth_ctx,
-    rbac::{require_admin, require_writer},
+    rbac::{require_admin, require_exec, require_writer},
 };
 use axum::{
     Json,
@@ -311,6 +311,10 @@ pub(crate) async fn run_coding_agent_batch(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
+    let dry_run = !req.execute.unwrap_or(false);
+    if !dry_run {
+        require_exec(&state)?;
+    }
     let wos = state
         .db
         .list_work_orders(&ctx, project_id)
@@ -342,7 +346,6 @@ pub(crate) async fn run_coding_agent_batch(
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?
         .display()
         .to_string();
-    let dry_run = !req.execute.unwrap_or(false);
     let mode = req.mode.unwrap_or_else(|| "sequential".into());
 
     let mut runs = Vec::new();

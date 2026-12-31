@@ -26,12 +26,15 @@ const DEFAULT_TTL_MS: u64 = 300_000;
 const DEFAULT_POLL_INTERVAL_MS: u64 = 250;
 
 struct StoredTask {
+    owner: Option<Uuid>,
     detailed: DetailedTask,
     handle: Option<JoinHandle<()>>,
 }
 
 #[derive(Clone, Default)]
 pub struct SpecterTaskStore {
+    /// Organization this view belongs to. `None` is the local stdio process.
+    owner: Option<Uuid>,
     inner: Arc<RwLock<HashMap<String, StoredTask>>>,
 }
 
@@ -69,6 +72,15 @@ impl SpecterTaskStore {
         Self::default()
     }
 
+    /// Return a view over the same tasks that only sees those created by `org_id`.
+    #[must_use]
+    pub fn for_org(&self, org_id: Uuid) -> Self {
+        Self {
+            owner: Some(org_id),
+            inner: Arc::clone(&self.inner),
+        }
+    }
+
     /// Spawn an async MCP tool execution and return the SEP-2663 seed task handle.
     /// The task ID links the asynchronous work to later polls and cancellation.
     /// A terminal state always wins over a late result from the worker.
@@ -103,6 +115,7 @@ impl SpecterTaskStore {
             map.insert(
                 task_id.clone(),
                 StoredTask {
+                    owner: self.owner,
                     detailed: DetailedTask::new(seed.clone(), TaskPayload::Working),
                     handle: None,
                 },
@@ -164,9 +177,12 @@ impl SpecterTaskStore {
     /// Retrieve the current [`DetailedTask`] state (`tasks/get`).
     pub fn get_task(&self, task_id: &str) -> Result<GetTaskResult, McpError> {
         let map = self.inner.read().unwrap_or_else(PoisonError::into_inner);
-        let entry = map.get(task_id).ok_or_else(|| {
-            McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
-        })?;
+        let entry = map
+            .get(task_id)
+            .filter(|t| t.owner == self.owner)
+            .ok_or_else(|| {
+                McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
+            })?;
         Ok(GetTaskResult::new(entry.detailed.clone()))
     }
 
@@ -177,9 +193,12 @@ impl SpecterTaskStore {
         _input_responses: InputResponses,
     ) -> Result<(), McpError> {
         let map = self.inner.read().unwrap_or_else(PoisonError::into_inner);
-        let entry = map.get(task_id).ok_or_else(|| {
-            McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
-        })?;
+        let entry = map
+            .get(task_id)
+            .filter(|t| t.owner == self.owner)
+            .ok_or_else(|| {
+                McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
+            })?;
         if entry.detailed.status() != TaskStatus::InputRequired {
             return Err(McpError::invalid_params(
                 format!(
@@ -195,9 +214,12 @@ impl SpecterTaskStore {
     /// Cooperatively cancel a running task (`tasks/cancel`).
     pub fn cancel_task(&self, task_id: &str) -> Result<(), McpError> {
         let mut map = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-        let entry = map.get_mut(task_id).ok_or_else(|| {
-            McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
-        })?;
+        let entry = map
+            .get_mut(task_id)
+            .filter(|t| t.owner == self.owner)
+            .ok_or_else(|| {
+                McpError::invalid_params(format!("unknown task_id '{task_id}'"), None)
+            })?;
         if !entry.detailed.status().is_terminal() {
             if let Some(handle) = entry.handle.take() {
                 handle.abort();
@@ -265,6 +287,19 @@ mod tests {
                 .update_task(&created.task.task_id, InputResponses::new())
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn tasks_are_invisible_to_other_organizations() {
+        let store = SpecterTaskStore::new();
+        let (a, b) = (store.for_org(Uuid::now_v7()), store.for_org(Uuid::now_v7()));
+        let created = a.spawn_tool_task("private", async {
+            Ok(CallToolResult::success(vec![ContentBlock::text("secret")]))
+        });
+        let id = &created.task.task_id;
+        assert!(a.get_task(id).is_ok());
+        assert!(b.get_task(id).is_err());
+        assert!(b.cancel_task(id).is_err());
     }
 
     #[test]

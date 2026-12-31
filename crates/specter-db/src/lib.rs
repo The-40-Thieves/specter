@@ -152,6 +152,8 @@ impl SpecterDb {
 
     /// Append a hash-chained immutable event to `audit_ledger` inside an active tenant transaction.
     /// The caller owns the commit, so the data change and its audit record can roll back together.
+    /// Appends for one organization are serialized until commit so the chain cannot fork.
+    /// Call this last in the transaction to keep the lock short.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn append_audit_tx(
         tx: &mut Transaction<'_, Postgres>,
@@ -160,6 +162,12 @@ impl SpecterDb {
         event_type: &str,
         payload_json: &Value,
     ) -> Result<AuditLedgerEntry, DbError> {
+        // READ COMMITTED takes a new snapshot per statement, so the read below sees
+        // the entry committed by the previous lock holder.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('audit_ledger:' || $1, 0))")
+            .bind(ctx.org_id.to_string())
+            .execute(&mut **tx)
+            .await?;
         let prev_hash: String =
             sqlx::query_scalar("SELECT entry_hash FROM audit_ledger ORDER BY seq DESC LIMIT 1")
                 .fetch_optional(&mut **tx)

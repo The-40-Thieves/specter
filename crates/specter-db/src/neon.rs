@@ -5,6 +5,7 @@
 use crate::{DbError, SpecterDb};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sqlx::PgConnection;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -17,11 +18,25 @@ pub struct DryRunReceipt {
     pub error: Option<String>,
 }
 
+/// Execute one statement through the extended protocol, where PostgreSQL itself
+/// rejects text containing more than one command.
+async fn execute_single(conn: &mut PgConnection, statement: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(sqlx::AssertSqlSafe(statement))
+        .persistent(false)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
 /// Rehearse DDL using the dedicated `specter_dryrun` search path, then request rollback.
 /// The receipt describes DDL execution. Cleanup failures emit a separate warning.
+/// Pass statements built by the planner, never caller-supplied SQL.
 /// Inspect the receipt for execution errors. Setup failures are returned directly.
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn dry_run_local_schema(db: &SpecterDb, ddl: &str) -> Result<DryRunReceipt, DbError> {
+pub async fn dry_run_local_schema(
+    db: &SpecterDb,
+    statements: &[String],
+) -> Result<DryRunReceipt, DbError> {
     let start = Instant::now();
     let run_id = format!("specter_dryrun_{}", Uuid::now_v7().simple());
     let mut tx = db.pool().begin().await?;
@@ -30,13 +45,14 @@ pub async fn dry_run_local_schema(db: &SpecterDb, ddl: &str) -> Result<DryRunRec
         .execute(&mut *tx)
         .await?;
 
-    let exec_res = sqlx::raw_sql(sqlx::AssertSqlSafe(ddl))
-        .execute(&mut *tx)
-        .await;
-    let (passed, error) = match exec_res {
-        Ok(_) => (true, None),
-        Err(e) => (false, Some(e.to_string())),
-    };
+    let mut error = None;
+    for statement in statements {
+        if let Err(e) = execute_single(&mut tx, statement).await {
+            error = Some(e.to_string());
+            break;
+        }
+    }
+    let passed = error.is_none();
 
     if tx.rollback().await.is_err() {
         tracing::warn!(run_id = %run_id, "local rehearsal rollback could not be confirmed");
@@ -151,7 +167,7 @@ impl NeonBranchClient {
     /// Execute the proposal on a temporary branch and attempt cleanup even after a failed execution.
     /// Provisioning errors propagate directly. Execution errors are captured in the receipt.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn dry_run_migration(&self, ddl: &str) -> Result<DryRunReceipt, DbError> {
+    pub async fn dry_run_migration(&self, statements: &[String]) -> Result<DryRunReceipt, DbError> {
         let start = Instant::now();
         let name = format!("specter-dryrun-{}", Uuid::now_v7().simple());
         let (branch_id, conn_uri) = self.create_ephemeral_branch(&name).await?;
@@ -165,10 +181,11 @@ impl NeonBranchClient {
                     .acquire()
                     .await
                     .map_err(|e| e.to_string())?;
-                sqlx::raw_sql(sqlx::AssertSqlSafe(ddl))
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(|e| e.to_string())?;
+                for statement in statements {
+                    execute_single(&mut conn, statement)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
                 drop(conn);
                 drop(branch_db);
                 Ok::<(), String>(())
@@ -203,7 +220,7 @@ mod tests {
 
     #[test]
     fn dry_run_futures_are_send() {
-        fn _check(db: &SpecterDb, neon: &NeonBranchClient, ddl: &str) {
+        fn _check(db: &SpecterDb, neon: &NeonBranchClient, ddl: &[String]) {
             assert_send(dry_run_local_schema(db, ddl));
             assert_send(neon.dry_run_migration(ddl));
         }

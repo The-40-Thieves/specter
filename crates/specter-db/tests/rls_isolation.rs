@@ -7,7 +7,7 @@ use specter_core::{Role, TenantContext};
 use specter_db::SpecterDb;
 use uuid::Uuid;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
     let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| {
         "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into()
@@ -91,11 +91,34 @@ async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
     // Verify unprivileged rolled-back dry-run passes on dedicated specter_dryrun schema.
     let receipt = specter_db::neon::dry_run_local_schema(
         &app_db,
-        "CREATE TABLE dryrun_check (id UUID PRIMARY KEY, payload JSONB NOT NULL);",
+        &["CREATE TABLE dryrun_check (id UUID PRIMARY KEY, payload JSONB NOT NULL);".to_string()],
     )
     .await
     .unwrap();
     assert!(receipt.passed, "error: {:?}", receipt.error);
+    let stacked = specter_db::neon::dry_run_local_schema(
+        &app_db,
+        &["CREATE TABLE x (id INT); SELECT 1".to_string()],
+    )
+    .await
+    .unwrap();
+    assert!(!stacked.passed, "stacked statements must be rejected");
+
+    // Concurrent appends must extend one chain rather than fork it.
+    let appends: Vec<_> = (0..24)
+        .map(|i| {
+            let (db, ctx) = (app_db.clone(), ctx_a.clone());
+            tokio::spawn(async move {
+                db.append_audit_event(&ctx, None, "test.concurrent", &json!({ "i": i }))
+                    .await
+            })
+        })
+        .collect();
+    for append in appends {
+        append.await.unwrap().unwrap();
+    }
+    let report = app_db.verify_audit_ledger(&ctx_a).await.unwrap();
+    assert!(report.valid, "{:?}", report.reason);
 
     // Verify Milestone 2 enterprise tables enforce strict FORCE RLS isolation.
     let cred_a = app_db

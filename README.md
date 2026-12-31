@@ -46,6 +46,7 @@ npm run build
 # 3. Run the Specter API server (applies migrations when DATABASE_ADMIN_URL is set)
 export DATABASE_ADMIN_URL="postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter"
 export DATABASE_URL="postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter"
+export SPECTER_PERSONAL_MODE=true   # local single-user mode, no login
 cargo run --bin specter -- serve
 
 # 4. In another terminal, start the Next.js Control Plane
@@ -53,6 +54,10 @@ npm --workspace apps/web run dev
 ```
 
 *(On Windows PowerShell, use `$env:DATABASE_ADMIN_URL = "..."` and `$env:DATABASE_URL = "..."`.)*
+
+Authentication is required by default. Personal mode treats every request as the owner, so use it only on `127.0.0.1`. For shared deployments set `SPECTER_JWT_SECRET` or `SPECTER_OIDC_JWKS_URL` instead. The same bearer tokens protect the REST API and `/mcp`, and MCP tools act within the caller's organization and role.
+
+Outside personal mode, starting coding agents, recipes or stdio MCP servers over HTTP is disabled. Setting `SPECTER_ALLOW_REMOTE_EXEC=true` lets any non-viewer user run commands on the server host. To serve `/mcp` on a public hostname, add it to `SPECTER_MCP_ALLOWED_HOSTS`.
 
 These URLs use Compose's local development defaults. On the first start with an empty data volume, PostgreSQL creates the application role using `SPECTER_APP_PASSWORD`. Set the matching password in `DATABASE_URL` if you override it. Changing the environment after initialization does not rotate an existing role. For manual initialization, set `SPECTER_APP_PASSWORD` in the environment of `psql` and run `psql -X -v ON_ERROR_STOP=1 -f db/init/00_roles.sql` against the target database as its administrator.
 

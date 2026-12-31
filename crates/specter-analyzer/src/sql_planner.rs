@@ -15,6 +15,8 @@ use sqlparser::parser::Parser;
 pub enum SqlPlannerError {
     #[error("SQL parse error ({dialect}): {message}")]
     Parse { dialect: String, message: String },
+    #[error("dry-run accepts generated CREATE TABLE statements only")]
+    UnsafeRehearsal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,7 +217,7 @@ pub fn plan_sql_migration(
                 let col_defs: Vec<String> = columns
                     .iter()
                     .map(|c| {
-                        let mut parts = vec![format!("\"{}\"", c.name), c.target_pg_type.clone()];
+                        let mut parts = vec![quote_ident(&c.name), c.target_pg_type.clone()];
                         if c.primary_key {
                             parts.push("PRIMARY KEY".into());
                         } else if !c.nullable {
@@ -224,11 +226,12 @@ pub fn plan_sql_migration(
                         parts.join(" ")
                     })
                     .collect();
+                let quoted_table = quote_ident(&table_name);
                 pg_ddl.push(format!(
-                    "CREATE TABLE IF NOT EXISTS \"{table_name}\" (\n  {}\n);",
+                    "CREATE TABLE IF NOT EXISTS {quoted_table} (\n  {}\n);",
                     col_defs.join(",\n  ")
                 ));
-                rollback_ddl.push(format!("DROP TABLE IF EXISTS \"{table_name}\" CASCADE;"));
+                rollback_ddl.push(format!("DROP TABLE IF EXISTS {quoted_table} CASCADE;"));
 
                 tables.push(TableDef {
                     name: table_name,
@@ -302,6 +305,143 @@ pub fn plan_sql_migration(
     })
 }
 
+fn quote_ident(raw: &str) -> String {
+    format!("\"{}\"", raw.replace('"', "\"\""))
+}
+
+/// Type names that may be copied from the source into generated DDL.
+const PG_TYPES: &[&str] = &[
+    "BIGSERIAL",
+    "BIT",
+    "BIT VARYING",
+    "BOOL",
+    "BOX",
+    "BPCHAR",
+    "BYTEA",
+    "CHAR",
+    "CHAR VARYING",
+    "CHARACTER",
+    "CHARACTER VARYING",
+    "CIDR",
+    "CIRCLE",
+    "CITEXT",
+    "DATE",
+    "DATERANGE",
+    "DEC",
+    "DECIMAL",
+    "DOUBLE PRECISION",
+    "FLOAT",
+    "FLOAT4",
+    "FLOAT8",
+    "GEOGRAPHY",
+    "GEOMETRY",
+    "HALFVEC",
+    "HSTORE",
+    "INET",
+    "INT",
+    "INT2",
+    "INT4",
+    "INT4RANGE",
+    "INT8",
+    "INT8RANGE",
+    "INTEGER",
+    "BIGINT",
+    "BOOLEAN",
+    "INTERVAL",
+    "JSON",
+    "JSONB",
+    "LINE",
+    "LSEG",
+    "LTREE",
+    "MACADDR",
+    "MACADDR8",
+    "MONEY",
+    "NUMERIC",
+    "NUMRANGE",
+    "OID",
+    "PATH",
+    "POINT",
+    "POLYGON",
+    "REAL",
+    "SERIAL",
+    "SMALLINT",
+    "SMALLSERIAL",
+    "SPARSEVEC",
+    "TEXT",
+    "TIME",
+    "TIME WITH TIME ZONE",
+    "TIME WITHOUT TIME ZONE",
+    "TIMESTAMP",
+    "TIMESTAMP WITH TIME ZONE",
+    "TIMESTAMP WITHOUT TIME ZONE",
+    "TIMESTAMPTZ",
+    "TIMETZ",
+    "TSRANGE",
+    "TSQUERY",
+    "TSTZRANGE",
+    "TSVECTOR",
+    "UUID",
+    "VARBIT",
+    "VARCHAR",
+    "VECTOR",
+    "XML",
+];
+
+/// Accept a listed type name with optional numeric modifiers and array suffixes.
+/// Anything else, including quoted text inside modifiers, must not reach generated SQL.
+fn is_known_pg_type(raw: &str) -> bool {
+    let mut base = raw.trim();
+    while let Some(inner) = base.strip_suffix(']') {
+        let Some((head, len)) = inner.rsplit_once('[') else {
+            return false;
+        };
+        if !len.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        base = head;
+    }
+    let name = match base.split_once('(') {
+        None => base.to_string(),
+        Some((head, rest)) => {
+            let Some((modifiers, tail)) = rest.split_once(')') else {
+                return false;
+            };
+            let numeric = modifiers.split(',').all(|m| {
+                let m = m.trim();
+                !m.is_empty() && m.chars().all(|c| c.is_ascii_digit())
+            });
+            if !numeric {
+                return false;
+            }
+            format!("{head}{tail}")
+        }
+    };
+    PG_TYPES.contains(&name.to_ascii_uppercase().as_str())
+}
+
+/// Rebuild stored DDL as individual `CREATE TABLE` statements safe to rehearse.
+///
+/// Stored plans may predate the planner's type checks, so the text is parsed and
+/// generated again rather than trusted. Any other kind of statement is refused.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn rehearsal_statements(ddl: &str) -> Result<Vec<String>, SqlPlannerError> {
+    let statements =
+        Parser::parse_sql(&PostgreSqlDialect {}, ddl).map_err(|e| SqlPlannerError::Parse {
+            dialect: "postgres".into(),
+            message: e.to_string(),
+        })?;
+    statements
+        .iter()
+        .map(|stmt| match stmt {
+            Statement::CreateTable(ct) if ct.query.is_none() => {
+                plan_sql_migration(&stmt.to_string(), SqlDialectKind::Postgres)
+                    .map(|plan| plan.generated_ddl)
+            }
+            _ => Err(SqlPlannerError::UnsafeRehearsal),
+        })
+        .collect()
+}
+
 fn map_type_to_postgres(
     dt: &DataType,
     raw: &str,
@@ -355,13 +495,65 @@ fn map_type_to_postgres(
         DataType::Boolean => ("BOOLEAN".into(), None),
         DataType::Text => ("TEXT".into(), None),
         DataType::Uuid => ("UUID".into(), None),
-        _ => (raw.to_string(), None),
+        _ if is_known_pg_type(raw) => (raw.to_string(), None),
+        _ => (
+            "TEXT".into(),
+            Some((
+                "DB-TYPE-UNMAPPED",
+                format!("No PostgreSQL mapping for {raw}; using TEXT."),
+                "Choose the target type explicitly before cutover.",
+            )),
+        ),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PAYLOAD: &str =
+        "1)); SELECT set_config(''app.org_id'', ''x'', true); CREATE TABLE u (b bpchar(1";
+
+    #[test]
+    fn injected_type_modifiers_and_identifiers_stay_inert() {
+        let by_type = format!("CREATE TABLE t (a bpchar('{PAYLOAD}'))");
+        let by_name = r#"CREATE TABLE t ("a"" int); SELECT 1; --" INT)"#;
+        for sql in [by_type.as_str(), by_name] {
+            let plan = plan_sql_migration(sql, SqlDialectKind::Postgres).unwrap();
+            let parsed = Parser::parse_sql(&PostgreSqlDialect {}, &plan.generated_ddl).unwrap();
+            assert_eq!(parsed.len(), 1, "{}", plan.generated_ddl);
+            assert_eq!(rehearsal_statements(&plan.generated_ddl).unwrap().len(), 1);
+        }
+        let plan = plan_sql_migration(&by_type, SqlDialectKind::Postgres).unwrap();
+        assert!(plan.risks.iter().any(|r| r.code == "DB-TYPE-UNMAPPED"));
+        assert!(!plan.generated_ddl.contains("set_config"));
+    }
+
+    #[test]
+    fn known_types_keep_their_modifiers() {
+        let sql = "CREATE TABLE t (a VARCHAR(40), b NUMERIC(10,2), c TIMESTAMP WITH TIME ZONE, d TEXT[], e JSONB, f vector(1536), g DOUBLE PRECISION, h TIMESTAMP(3) WITH TIME ZONE)";
+        let plan = plan_sql_migration(sql, SqlDialectKind::Postgres).unwrap();
+        assert!(
+            plan.risks.iter().all(|r| r.code != "DB-TYPE-UNMAPPED"),
+            "{:?}",
+            plan.risks
+        );
+        assert!(plan.generated_ddl.contains("VARCHAR(40)"));
+        assert!(plan.generated_ddl.contains("vector(1536)"));
+    }
+
+    #[test]
+    fn rehearsal_refuses_anything_but_create_table() {
+        for ddl in [
+            "SELECT 1",
+            "CREATE TABLE a (id INT); COMMIT",
+            "CREATE TABLE a AS SELECT * FROM projects",
+        ] {
+            assert!(rehearsal_statements(ddl).is_err(), "{ddl}");
+        }
+        let two = "CREATE TABLE a (id INT); CREATE TABLE b (id INT);";
+        assert_eq!(rehearsal_statements(two).unwrap().len(), 2);
+    }
 
     #[test]
     fn converts_mssql_ddl_and_flags_risks() {

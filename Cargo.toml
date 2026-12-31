@@ -41,6 +41,7 @@ ed25519-dalek = "3.0"
 getrandom = "0.4"
 hex = "0.4"
 hmac = "0.13"
+http = "1"
 ignore = "0.4"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 rayon = "1.10"

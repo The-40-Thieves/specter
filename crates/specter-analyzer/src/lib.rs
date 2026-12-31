@@ -40,7 +40,7 @@ pub use sql_pipeline::{
 };
 pub use sql_planner::{
     ColumnDef, MigrationPlanOutput, MigrationRisk, SchemaGraph, SqlDialectKind, SqlPlannerError,
-    TableDef, plan_sql_migration,
+    TableDef, plan_sql_migration, rehearsal_statements,
 };
 pub use symbol_graph::{SymbolEdge, SymbolGraphReport, SymbolNode, analyze_symbol_graph};
 pub use toolchain::{

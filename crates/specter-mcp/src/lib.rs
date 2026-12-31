@@ -7,6 +7,7 @@
 //! **SEP-1865 `ui://` MCP Apps**, Antigravity side-pane/sidebar entrypoints,
 //! `specter://` project resources, and workflow prompts.
 
+mod caller;
 mod handler;
 pub mod params;
 pub mod params_enterprise;
@@ -15,6 +16,7 @@ pub mod tasks;
 mod tools_enterprise;
 mod tools_impl;
 
+pub use caller::McpCaller;
 use params_enterprise::{
     AttestAgentDecisionParams, CodeGraphParams, DiscoverToolsParams, ReviewBoardParams,
     RoadmapToolParams, RunCodingAgentParams, RunRecipeParams, RunSecurityToolsParams,
@@ -37,9 +39,7 @@ use rmcp::{
     tool, tool_router,
     transport::{
         stdio,
-        streamable_http_server::{
-            StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
-        },
+        streamable_http_server::{StreamableHttpService, session::local::LocalSessionManager},
     },
 };
 use serde_json::json;
@@ -125,7 +125,6 @@ pub struct SpecterMcpServer {
     pub(crate) state: Arc<SpecterMcpState>,
     pub(crate) skills: Arc<skills::SpecterSkillStore>,
     pub(crate) tasks: Arc<tasks::SpecterTaskStore>,
-    #[allow(dead_code)]
     pub(crate) tool_router: ToolRouter<Self>,
 }
 
@@ -544,8 +543,6 @@ pub fn build_streamable_http_service(
 ) -> StreamableHttpService<SpecterMcpServer, LocalSessionManager> {
     let skills = Arc::new(skills::SpecterSkillStore::load_default());
     let tasks = Arc::new(tasks::SpecterTaskStore::new());
-    let mut cfg = StreamableHttpServerConfig::default();
-    cfg.json_response = true;
     StreamableHttpService::new(
         move || {
             Ok(SpecterMcpServer::new_with_shared(
@@ -555,7 +552,7 @@ pub fn build_streamable_http_service(
             ))
         },
         Arc::new(LocalSessionManager::default()),
-        cfg,
+        caller::http_config(),
     )
 }
 

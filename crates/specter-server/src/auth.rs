@@ -1,5 +1,5 @@
 //! Decoupled `AuthAdapter` supporting:
-//! 1. Local Personal Solo Mode (`SPECTER_PERSONAL_MODE=true`)
+//! 1. Local Personal Solo Mode, opt-in only (`SPECTER_PERSONAL_MODE=true`)
 //! 2. Supabase Auth / custom HS256 JWT (`SPECTER_JWT_SECRET`)
 //! 3. Enterprise OIDC / JWKS RS256/ES256 verification (`SPECTER_OIDC_JWKS_URL`)
 //!
@@ -18,6 +18,8 @@ use uuid::Uuid;
 pub struct AuthConfig {
     pub personal_mode: bool,
     pub personal_org_id: Uuid,
+    /// Allow authenticated callers to start processes on this host outside personal mode.
+    pub remote_exec: bool,
     pub jwt_secret: Option<String>,
     pub oidc_jwks_url: Option<String>,
     pub oidc_issuer: Option<String>,
@@ -25,24 +27,65 @@ pub struct AuthConfig {
     jwks_cache: Arc<RwLock<Option<(Instant, JwkSet)>>>,
 }
 
+/// Only an explicit affirmative value enables a security-relevant switch.
+fn flag_enabled(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
 impl AuthConfig {
+    /// Single-user local configuration: every request acts as the owner of `org_id`.
+    #[must_use]
+    pub fn personal(org_id: Uuid) -> Self {
+        Self {
+            personal_mode: true,
+            personal_org_id: org_id,
+            remote_exec: false,
+            jwt_secret: None,
+            oidc_jwks_url: None,
+            oidc_issuer: None,
+            oidc_audience: None,
+            jwks_cache: Arc::new(RwLock::new(None)),
+        }
+    }
+
+    /// Require HS256 bearer tokens signed with `secret`.
+    #[must_use]
+    pub fn hs256(secret: &str) -> Self {
+        Self {
+            personal_mode: false,
+            jwt_secret: Some(secret.to_string()),
+            ..Self::personal(PERSONAL_ORG_ID)
+        }
+    }
+
+    /// Whether at least one authentication method can succeed.
+    #[must_use]
+    pub fn is_configured(&self) -> bool {
+        self.personal_mode || self.jwt_secret.is_some() || self.oidc_jwks_url.is_some()
+    }
+
+    /// Whether callers may start coding agents, recipes or stdio MCP servers here.
+    #[must_use]
+    pub fn exec_allowed(&self) -> bool {
+        self.personal_mode || self.remote_exec
+    }
+
     #[must_use]
     pub fn from_env() -> Self {
-        let personal_mode = std::env::var("SPECTER_PERSONAL_MODE")
-            .map(|v| {
-                matches!(
-                    v.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(true);
+        let flag = |name: &str| flag_enabled(std::env::var(name).ok().as_deref());
         let personal_org_id = std::env::var("SPECTER_PERSONAL_ORG_ID")
             .ok()
             .and_then(|s| Uuid::parse_str(&s).ok())
             .unwrap_or(PERSONAL_ORG_ID);
         Self {
-            personal_mode,
+            personal_mode: flag("SPECTER_PERSONAL_MODE"),
             personal_org_id,
+            remote_exec: flag("SPECTER_ALLOW_REMOTE_EXEC"),
             jwt_secret: std::env::var("SPECTER_JWT_SECRET")
                 .ok()
                 .filter(|s| !s.is_empty()),
@@ -193,6 +236,21 @@ fn claims_to_ctx(claims: Claims, default_org: Uuid) -> Result<TenantContext, Aut
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn security_switches_are_off_unless_explicitly_enabled() {
+        for raw in [None, Some(""), Some("false"), Some("0"), Some("maybe")] {
+            assert!(!flag_enabled(raw), "{raw:?}");
+        }
+        assert!(flag_enabled(Some(" TRUE ")));
+    }
+
+    #[test]
+    fn missing_token_is_rejected_when_a_jwt_secret_is_set() {
+        let cfg = AuthConfig::hs256("test-secret");
+        assert!(authenticate(&HeaderMap::new(), &cfg).is_err());
+        assert!(!cfg.exec_allowed());
+    }
 
     #[test]
     fn parses_jwks_json_document() {

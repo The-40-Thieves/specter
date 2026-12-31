@@ -6,7 +6,7 @@
 
 use crate::{
     ApiError, AppState, auth_ctx,
-    rbac::require_writer,
+    rbac::{require_exec, require_writer},
     vmcp::{attest_vmcp_decision, call_http_mcp, call_self_tool, probe_stdio_mcp, self_tools_list},
 };
 use axum::{
@@ -90,6 +90,7 @@ pub(crate) async fn list_vmcp_tools(
             .await
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
     } else {
+        require_exec(&state)?;
         let cmd = entry.endpoint_or_cmd.clone();
         super::run_blocking(move || probe_stdio_mcp(&cmd, "tools/list", json!({})))
             .await?
@@ -185,6 +186,7 @@ pub(crate) async fn call_vmcp_tool(
             .await
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?
         } else {
+            require_exec(&state)?;
             let cmd = entry.endpoint_or_cmd.clone();
             let tname = req.tool_name.clone();
             super::run_blocking(move || {
@@ -294,9 +296,14 @@ pub(crate) async fn run_recipe(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
-    let target = PathBuf::from(req.repo_path.unwrap_or_else(|| ".".into()));
-    let recipe_id = req.recipe_id.clone();
     let dry_run = req.dry_run.unwrap_or(true);
+    if !dry_run {
+        require_exec(&state)?;
+    }
+    let raw_target = PathBuf::from(req.repo_path.unwrap_or_else(|| ".".into()));
+    let target = specter_core::validate_workspace_dir(&raw_target)
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    let recipe_id = req.recipe_id.clone();
     let res =
         super::run_blocking(move || run_refactoring_recipe(&target, &recipe_id, dry_run)).await?;
     Ok(Json(json!({ "result": res })))

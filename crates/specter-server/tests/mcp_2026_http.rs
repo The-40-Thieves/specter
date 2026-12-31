@@ -7,7 +7,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use serde_json::{Value, json};
-use specter_mcp::{SpecterMcpState, build_streamable_http_service};
+use specter_mcp::{McpCaller, SpecterMcpState, build_streamable_http_service};
 use std::time::Duration;
 use tower::ServiceExt;
 
@@ -59,8 +59,15 @@ async fn post_mcp(
 
 #[tokio::test]
 async fn stateless_2026_07_28_discover_skills_and_tasks_lifecycle() {
-    let service = build_streamable_http_service(SpecterMcpState::standalone());
-    let app = Router::new().nest_service("/mcp", service);
+    let state = SpecterMcpState::standalone();
+    let caller = McpCaller {
+        ctx: state.default_ctx.clone(),
+        allow_exec: false,
+    };
+    let service = build_streamable_http_service(state);
+    let app = Router::new()
+        .nest_service("/mcp", service)
+        .layer(axum::Extension(caller));
 
     // 1. server/discover — NO initialize handshake, NO Mcp-Session-Id.
     let (st, discover) = post_mcp(

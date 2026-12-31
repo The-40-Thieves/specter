@@ -2653,6 +2653,7 @@ name = "specter-mcp"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "http",
  "rmcp",
  "schemars",
  "serde",

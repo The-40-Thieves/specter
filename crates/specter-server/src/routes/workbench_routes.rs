@@ -2,7 +2,10 @@
 //! Multi-Persona Review Board, Coding Agent endpoint, Knowledge Graph,
 //! Local Code Scan, HTML Scan Report, Score Compare, and Local Toolchain discovery.
 
-use crate::{ApiError, AppState, auth_ctx, rbac::require_writer};
+use crate::{
+    ApiError, AppState, auth_ctx,
+    rbac::{require_exec, require_writer},
+};
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -57,6 +60,10 @@ pub(crate) async fn run_coding_agent_endpoint(
 ) -> Result<Json<Value>, ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
+    let dry_run = req.dry_run.unwrap_or(true);
+    if !dry_run {
+        require_exec(&state)?;
+    }
     let raw_repo = PathBuf::from(req.repo_path.unwrap_or_else(|| ".".into()));
     let valid_repo =
         validate_workspace_dir(&raw_repo).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
@@ -65,7 +72,7 @@ pub(crate) async fn run_coding_agent_endpoint(
         story_code: req.story_code.clone(),
         prompt: req.prompt.clone(),
         repo_path: valid_repo.display().to_string(),
-        dry_run: req.dry_run.unwrap_or(true),
+        dry_run,
         use_worktree: false,
         verify_cmd: None,
         auto_commit: false,

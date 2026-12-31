@@ -6,6 +6,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use specter_analyzer::rehearsal_statements;
 use specter_analyzer::{SqlDialectKind, build_migration_pipeline_summary, scan_repository};
 use specter_db::neon::dry_run_local_schema;
 use std::path::PathBuf;
@@ -161,12 +162,14 @@ pub(crate) async fn run_db_dry_run(
         .await
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
 
+    let statements = rehearsal_statements(&plan.generated_ddl)
+        .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     let receipt = if let Some(ref neon) = state.neon {
-        neon.dry_run_migration(&plan.generated_ddl)
+        neon.dry_run_migration(&statements)
             .await
             .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?
     } else {
-        dry_run_local_schema(&state.db, &plan.generated_ddl)
+        dry_run_local_schema(&state.db, &statements)
             .await
             .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     };

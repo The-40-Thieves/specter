@@ -155,7 +155,8 @@ pub fn check_stage_prerequisites(
             stage: stage.as_str(),
         });
     }
-    if rule.requires_policy_pass && policy_passed == Some(false) {
+    // An unknown outcome is not a pass.
+    if rule.requires_policy_pass && policy_passed != Some(true) {
         return Err(PipelineError::PolicyGateFailed {
             stage: stage.as_str(),
         });
@@ -184,6 +185,18 @@ mod tests {
             check_stage_prerequisites(Stage::Architecture, &approved, Some("opt-1"), Some(true))
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn unknown_policy_outcome_blocks_like_a_failure() {
+        let none = HashSet::new();
+        for outcome in [None, Some(false)] {
+            assert_eq!(
+                check_stage_prerequisites(Stage::Intent, &none, None, outcome),
+                Err(PipelineError::PolicyGateFailed { stage: "intent" })
+            );
+        }
+        assert!(check_stage_prerequisites(Stage::Intent, &none, None, Some(true)).is_ok());
     }
 
     #[test]

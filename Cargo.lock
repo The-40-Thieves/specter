@@ -2678,9 +2678,11 @@ dependencies = [
  "regorus",
  "serde",
  "serde_json",
+ "specter-core",
  "specter-jcs",
  "thiserror",
  "tracing",
+ "uuid",
  "walkdir",
 ]
 

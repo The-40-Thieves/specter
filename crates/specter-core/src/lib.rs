@@ -12,6 +12,7 @@ pub mod pipeline;
 pub mod provenance;
 pub mod redact;
 pub mod rtm;
+pub mod stage_contract;
 pub mod text;
 pub mod vault;
 pub mod veil;
@@ -25,7 +26,7 @@ pub use catalog::{
     FrameworkCoverage, IndustryFramework, ModernizationTemplate, builtin_industry_frameworks,
     builtin_modernization_templates, compute_framework_coverage,
 };
-pub use context::{AppContextSnapshot, compile_app_context};
+pub use context::{AppContextSnapshot, approved_upstream_context, compile_app_context};
 pub use domain::{
     Artifact, ArtifactLink, ArtifactStatus, AuditLedgerEntry, CommitProvenanceRecord,
     DbMigrationPlan, ExternalLink, GateApproval, GateDecision, GenerationMode, HitlChallenge,
@@ -51,6 +52,7 @@ pub use provenance::{
 };
 pub use redact::{RedactionResult, has_potential_secret, redact_secrets};
 pub use rtm::{RtmError, compute_stale_downstream, would_create_cycle};
+pub use stage_contract::{stage_output_instructions, validate_stage_content};
 pub use text::{escape_html, strip_jsonc_comments};
 pub use vault::{TenantVault, VaultError};
 pub use veil::{

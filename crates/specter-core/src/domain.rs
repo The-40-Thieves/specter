@@ -79,7 +79,7 @@ impl JourneyType {
 }
 
 wire_enum! {
-    /// Pipeline stage names, including optional and legacy stages.
+    /// Pipeline stage names, including optional and legacy stages, declared in pipeline order.
     Stage {
         Assessment = "assessment",
         Intent = "intent",

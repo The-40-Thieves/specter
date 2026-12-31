@@ -57,6 +57,7 @@ pub fn mock_stage_artifact(
             let json = json!({
                 "stage": stage.as_str(),
                 "summary": clean_prompt,
+                "data_classification": "internal",
                 "personas": ["Product Owner", "Principal Architect", "Security & Compliance", "Senior Engineer"],
                 "security": {
                     "auth_required": true,
@@ -107,6 +108,7 @@ pub fn mock_stage_artifact(
                         "rationale": "Viable for ML-heavy workloads but adds operational overhead for SaaS."
                     }
                 ],
+                "data_classification": "internal",
                 "security": { "auth_required": true, "tenant_isolation": true, "encryption_at_rest": true },
                 "governance": { "audit_logging": true, "retention_days": 365 },
                 "api": { "versioned": true, "explicit_timeouts": true, "unbounded_queries": false },

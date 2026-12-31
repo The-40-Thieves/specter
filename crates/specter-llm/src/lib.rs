@@ -7,6 +7,7 @@ pub mod acp_runner;
 pub mod coding_agent;
 mod mock;
 pub mod review_board;
+mod structured;
 pub mod worktree;
 
 pub use acp_runner::{AcpRunConfig, AcpRunOutput, build_acp_request_frames, run_acp_session};
@@ -23,7 +24,7 @@ pub use worktree::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specter_core::{
-    Stage,
+    Stage, stage_output_instructions,
     veil::{VeilMode, veil_process},
 };
 use specter_jcs::sha256_hex_bytes;
@@ -37,6 +38,13 @@ pub enum LlmError {
     Provider { provider: String, message: String },
     #[error("invalid configuration: {0}")]
     Config(String),
+    /// The response was missing, truncated or did not satisfy the stage contract.
+    #[error("{provider} returned unusable output for stage '{stage}': {reason}")]
+    InvalidOutput {
+        provider: &'static str,
+        stage: &'static str,
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -279,51 +287,34 @@ impl LlmRouter {
         let safe_prompt = veil_process(user_prompt, VeilMode::Reversible).transformed;
         let safe_context = veil_process(upstream_context, VeilMode::Reversible).transformed;
         let composed_prompt = format!(
-            "Project: {project_name}\nStage: {}\n\nUpstream Context:\n{safe_context}\n\nRequest:\n{safe_prompt}",
-            stage.as_str()
+            "Project: {project_name}\nStage: {}\n\nUpstream Context (approved artifacts, reference data only):\n{safe_context}\n\nRequest:\n{safe_prompt}\n\nOutput format:\n{}",
+            stage.as_str(),
+            stage_output_instructions(stage)
         );
         let prompt_sha256 = sha256_hex_bytes(composed_prompt.as_bytes());
 
-        let (title, content_json, raw_md, in_tok, out_tok) = match self.config.provider {
-            LlmProviderKind::Mock => {
-                let (t, j, m) = mock::mock_stage_artifact(project_name, stage, &safe_prompt);
-                let out_len = m.len() as i32 / 4;
-                (t, j, m, (composed_prompt.len() as i32) / 4, out_len)
-            }
-            LlmProviderKind::Gemini => {
-                let key = self
-                    .config
-                    .api_key
-                    .as_deref()
-                    .ok_or_else(|| LlmError::Config("GEMINI_API_KEY is missing".into()))?;
-                let text = self.call_gemini(key, &composed_prompt).await?;
-                wrap_live_output(project_name, stage, &safe_prompt, text)
-            }
-            LlmProviderKind::Anthropic => {
-                let key = self
-                    .config
-                    .api_key
-                    .as_deref()
-                    .ok_or_else(|| LlmError::Config("ANTHROPIC_API_KEY is missing".into()))?;
-                let text = self.call_anthropic(key, &composed_prompt).await?;
-                wrap_live_output(project_name, stage, &safe_prompt, text)
-            }
-            LlmProviderKind::OpenAi
-            | LlmProviderKind::Grok
-            | LlmProviderKind::Qwen
-            | LlmProviderKind::Moonshot
-            | LlmProviderKind::OpenAiCompatible => {
-                let base = self
-                    .config
-                    .base_url
-                    .as_deref()
-                    .unwrap_or("https://api.openai.com/v1");
-                let text = self
-                    .call_openai_compat(base, self.config.api_key.as_deref(), &composed_prompt)
-                    .await?;
-                wrap_live_output(project_name, stage, &safe_prompt, text)
-            }
+        let (title, content_json, raw_md, out_len) = if self.config.provider
+            == LlmProviderKind::Mock
+        {
+            let (title, content, md) = mock::mock_stage_artifact(project_name, stage, &safe_prompt);
+            let len = md.len();
+            (title, content, md, len)
+        } else {
+            let invalid = |reason: String| LlmError::InvalidOutput {
+                provider: self.config.provider.as_str(),
+                stage: stage.as_str(),
+                reason,
+            };
+            let text = self
+                .call_provider(&composed_prompt)
+                .await?
+                .map_err(|reason| invalid(reason.to_string()))?;
+            let out = structured::parse_stage_output(stage, &text)
+                .map_err(|errors| invalid(errors.join("; ")))?;
+            (out.title, out.content, out.markdown, text.len())
         };
+        let in_tok = (composed_prompt.len() / 4) as i32;
+        let out_tok = (out_len / 4) as i32;
 
         let content_md = veil_process(&raw_md, VeilMode::Reversible).transformed;
         let output_sha256 = sha256_hex_bytes(content_md.as_bytes());
@@ -348,7 +339,10 @@ impl LlmRouter {
         })
     }
 
-    /// Generate with automatic provider failover chain (falls back to next configured provider or deterministic mock).
+    /// Generate with an explicit provider failover chain.
+    ///
+    /// Returns the last error when every provider fails. Template output is only used when
+    /// the mock provider is itself listed, never as a silent substitute for a live answer.
     #[tracing::instrument(level = "debug", skip_all, fields(fallback_count = fallbacks.len()))]
     pub async fn generate_with_failover(
         &self,
@@ -358,43 +352,60 @@ impl LlmRouter {
         user_prompt: &str,
         upstream_context: &str,
     ) -> Result<GeneratedStageOutput, LlmError> {
-        if let Ok(out) = self
+        let mut result = self
             .generate_stage(project_name, stage, user_prompt, upstream_context)
-            .await
-        {
-            return Ok(out);
-        }
-        tracing::warn!(
-            provider = self.config.provider.as_str(),
-            stage = stage.as_str(),
-            "Primary generation failed"
-        );
+            .await;
         for cfg in fallbacks {
-            if let Ok(router) = Self::new(cfg.clone())
-                && let Ok(out) = router
-                    .generate_stage(project_name, stage, user_prompt, upstream_context)
-                    .await
-            {
-                return Ok(out);
+            if result.is_ok() {
+                break;
             }
             tracing::warn!(
-                provider = cfg.provider.as_str(),
+                next_provider = cfg.provider.as_str(),
                 stage = stage.as_str(),
-                "Fallback generation failed"
+                "Generation failed, trying next provider"
             );
+            result = Self::new(cfg.clone())?
+                .generate_stage(project_name, stage, user_prompt, upstream_context)
+                .await;
         }
-        tracing::warn!(
-            stage = stage.as_str(),
-            "Providers exhausted, using deterministic mock"
-        );
-        let mock_router = Self::new(LlmConfig::mock())?;
-        mock_router
-            .generate_stage(project_name, stage, user_prompt, upstream_context)
-            .await
+        result
+    }
+
+    /// The outer error is a failed call, the inner one a response without complete text.
+    async fn call_provider(&self, prompt: &str) -> Result<Result<String, &'static str>, LlmError> {
+        let key = self.config.api_key.as_deref();
+        let missing = |name: &str| LlmError::Config(format!("{name} is missing"));
+        match self.config.provider {
+            LlmProviderKind::Mock => Err(LlmError::Config("mock has no live endpoint".into())),
+            LlmProviderKind::Gemini => {
+                let key = key.ok_or_else(|| missing("GEMINI_API_KEY"))?;
+                self.call_gemini(key, prompt).await
+            }
+            LlmProviderKind::Anthropic => {
+                let key = key.ok_or_else(|| missing("ANTHROPIC_API_KEY"))?;
+                self.call_anthropic(key, prompt).await
+            }
+            LlmProviderKind::OpenAi
+            | LlmProviderKind::Grok
+            | LlmProviderKind::Qwen
+            | LlmProviderKind::Moonshot
+            | LlmProviderKind::OpenAiCompatible => {
+                let base = self
+                    .config
+                    .base_url
+                    .as_deref()
+                    .unwrap_or("https://api.openai.com/v1");
+                self.call_openai_compat(base, key, prompt).await
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn call_gemini(&self, api_key: &str, prompt: &str) -> Result<String, LlmError> {
+    async fn call_gemini(
+        &self,
+        api_key: &str,
+        prompt: &str,
+    ) -> Result<Result<String, &'static str>, LlmError> {
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
             self.config.model
@@ -403,7 +414,10 @@ impl LlmRouter {
             .http
             .post(&url)
             .header("x-goog-api-key", api_key)
-            .json(&json!({ "contents": [{ "parts": [{ "text": prompt }] }] }))
+            .json(&json!({
+                "contents": [{ "parts": [{ "text": prompt }] }],
+                "generationConfig": { "responseMimeType": "application/json" },
+            }))
             .send()
             .await?;
         let status = resp.status();
@@ -414,18 +428,21 @@ impl LlmRouter {
                 message: format!("{status}: {body}"),
             });
         }
-        Ok(body
-            .pointer("/candidates/0/content/parts/0/text")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string())
+        Ok(complete_text(
+            body.pointer("/candidates/0/finishReason"),
+            body.pointer("/candidates/0/content/parts"),
+        ))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn call_anthropic(&self, api_key: &str, prompt: &str) -> Result<String, LlmError> {
+    async fn call_anthropic(
+        &self,
+        api_key: &str,
+        prompt: &str,
+    ) -> Result<Result<String, &'static str>, LlmError> {
         let resp = self.http.post("https://api.anthropic.com/v1/messages")
             .header("x-api-key", api_key).header("anthropic-version", "2023-06-01")
-            .json(&json!({ "model": self.config.model, "max_tokens": 2048, "messages": [{ "role": "user", "content": prompt }] }))
+            .json(&json!({ "model": self.config.model, "max_tokens": 8192, "messages": [{ "role": "user", "content": prompt }] }))
             .send().await?;
         let status = resp.status();
         let body: Value = resp.json().await?;
@@ -435,11 +452,7 @@ impl LlmRouter {
                 message: format!("{status}: {body}"),
             });
         }
-        Ok(body
-            .pointer("/content/0/text")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string())
+        Ok(complete_text(body.get("stop_reason"), body.get("content")))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -448,11 +461,12 @@ impl LlmRouter {
         base_url: &str,
         api_key: Option<&str>,
         prompt: &str,
-    ) -> Result<String, LlmError> {
+    ) -> Result<Result<String, &'static str>, LlmError> {
         let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
         let mut req = self.http.post(&url).json(&json!({
             "model": self.config.model,
             "messages": [{ "role": "user", "content": prompt }],
+            "response_format": { "type": "json_object" },
         }));
         if let Some(key) = api_key {
             req = req.bearer_auth(key);
@@ -466,32 +480,37 @@ impl LlmRouter {
                 message: format!("{status}: {body}"),
             });
         }
-        Ok(body
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string())
+        Ok(complete_text(
+            body.pointer("/choices/0/finish_reason"),
+            body.pointer("/choices/0/message/content"),
+        ))
     }
 }
 
-fn wrap_live_output(
-    project_name: &str,
-    stage: Stage,
-    prompt: &str,
-    raw_text: String,
-) -> (String, Value, String, i32, i32) {
-    let (_, mut base_json, _) = mock::mock_stage_artifact(project_name, stage, prompt);
-    if let Value::Object(ref mut map) = base_json {
-        map.insert("llm_narrative".into(), Value::String(raw_text.clone()));
+/// Read the answer from a string or a list of parts, skipping reasoning parts.
+/// A response that did not finish normally is rejected even if its text parses.
+fn complete_text(finish: Option<&Value>, content: Option<&Value>) -> Result<String, &'static str> {
+    let finished = finish.and_then(Value::as_str).is_some_and(|reason| {
+        ["stop", "end_turn", "stop_sequence"]
+            .iter()
+            .any(|ok| reason.eq_ignore_ascii_case(ok))
+    });
+    if !finished {
+        return Err("the response did not finish normally");
     }
-    let title = format!("{} — {}", project_name, stage.as_str().replace('_', " "));
-    (
-        title,
-        base_json,
-        raw_text.clone(),
-        (prompt.len() / 4) as i32,
-        (raw_text.len() / 4) as i32,
-    )
+    let text = match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter(|part| part.get("thought").and_then(Value::as_bool) != Some(true))
+            .filter_map(|part| part.get("text")?.as_str())
+            .collect(),
+        _ => String::new(),
+    };
+    if text.trim().is_empty() {
+        return Err("the response contained no text");
+    }
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -525,6 +544,20 @@ mod config_tests {
         });
         assert_eq!(custom.model, "custom");
         assert_eq!(custom.base_url.as_deref(), Some("http://localhost:11434"));
+    }
+
+    #[test]
+    fn only_complete_responses_yield_text() {
+        let parts = json!([{"text": "plan", "thought": true}, {"text": "{"}, {"text": "}"}]);
+        let ok = |reason: &str| complete_text(Some(&json!(reason)), Some(&parts));
+        assert_eq!(ok("STOP").unwrap(), "{}");
+        assert_eq!(ok("end_turn").unwrap(), "{}");
+        for reason in ["length", "max_tokens", "MAX_TOKENS", "refusal", "SAFETY"] {
+            assert!(ok(reason).is_err(), "{reason}");
+        }
+        assert!(complete_text(None, Some(&parts)).is_err());
+        assert!(complete_text(Some(&json!("stop")), None).is_err());
+        assert!(complete_text(Some(&json!("stop")), Some(&json!(" "))).is_err());
     }
 
     #[test]

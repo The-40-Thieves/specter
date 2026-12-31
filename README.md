@@ -27,6 +27,8 @@ Specter pairs a **Rust deterministic core & single-binary CLI** with a **portabl
   - **36 PostgreSQL 17 `FORCE ROW LEVEL SECURITY` tables** compatible with Docker Compose, Neon, and Supabase.
   - **SpecterVeil:** Always-on PII tokenization and irreversible secret masking.
   - **Regorus OPA Rego v1:** Embedded policy packs (`owasp_security`, `nist_csf`, `api_standards`, `pipeline_governance`).
+  - **Fail-closed gates:** Live model output must be JSON that satisfies the stage contract in `crates/specter-core/src/stage_contract.rs`. Missing or malformed output is rejected before it is stored. Contract failures, policy evaluation errors and denials from an organization's custom policies block approval at every stage.
+  - **Custom policies:** Each one is Rego v1 with a `deny` or `warn` rule and a `stage_scope` of `all` or one stage. A policy without Rego is listed as a warning because there is nothing to enforce.
   - **Ed25519 + in-toto v1 DSSE + RFC 6962 Merkle `TransparencyBundle`** offline verification.
   - **Local Security Scanner Bridge:** `gitleaks`, `trivy`, `osv-scanner`, `bandit`, and `cargo-audit`.
   - **Multi-Language Code Intelligence:** 8-dimension **SpecterScore™** (NIST CSF 2.0 + IR 8547 PQC), Module Knowledge Graph (6 Architecture Rules), Tree-sitter Symbol Call Graph (+ optional SCIP JSON), and 8 deterministic AST refactoring recipes.
@@ -143,8 +145,8 @@ Keep `specter_server::metrics=debug` for request correlation and append the rele
 |---|---|
 | `specter_server::routes=trace` | Handler duration within the matched HTTP route. Analysis workers inherit the request span. |
 | `specter_analyzer=debug` | Scan candidates, skipped reads, file limits and graph sizes before sampling. |
-| `specter_llm=debug` | Provider, stage, token counts and timing per generation attempt. Failover warnings identify when the router resorts to mock output. |
-| `specter_policy=debug` | Counts of unique violations and warnings. A query error identifies the zero-based pack index and rule. Treat the corresponding verdict as incomplete. |
+| `specter_llm=debug` | Provider, stage, token counts and timing per generation attempt. Failover warnings name the next provider. When all of them fail the call returns an error, never mock output. |
+| `specter_policy=debug` | Counts of unique violations and warnings. A query error identifies the zero-based pack index and rule, and adds a blocking `POLICY-ERROR` violation to the verdict. |
 | `specter_connectors=debug` | Outbound operation durations without recording arguments or response bodies in spans. |
 
 Open **Insights → HTTP activity** and select **Refresh metrics** to sample the current API process. Counters reset on restart and can differ between replicas. The mean latency uses completed requests since startup. Use the request ID in the logs to investigate individual outliers.

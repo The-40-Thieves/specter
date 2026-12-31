@@ -19,6 +19,7 @@ use specter_core::{
     veil::{VeilMode, veil_process},
 };
 use specter_db::{NewCustomPolicy, NewCustomStage, NewKbDoc, NewRoadmapItem, NewService};
+use specter_policy::{check_custom_rego, parse_stage_scope};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -401,6 +402,19 @@ pub(crate) async fn create_custom_policy(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_admin(&ctx)?;
+    // Gates fail closed, so reject a scope or rule that could never be evaluated.
+    let stage_scope =
+        parse_stage_scope(req.stage_scope.as_deref().unwrap_or("all")).ok_or_else(|| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                "stage_scope must be 'all' or a pipeline stage".into(),
+            )
+        })?;
+    let rego_source = req.rego_source.as_deref().unwrap_or("").trim();
+    if !rego_source.is_empty() {
+        check_custom_rego(rego_source)
+            .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
+    }
     let row = state
         .db
         .create_custom_policy(
@@ -410,9 +424,9 @@ pub(crate) async fn create_custom_policy(
                 name: &req.name,
                 category: req.category.as_deref().unwrap_or("security"),
                 framework: req.framework.as_deref().unwrap_or("OWASP"),
-                stage_scope: req.stage_scope.as_deref().unwrap_or("all"),
+                stage_scope,
                 rule_description: req.rule_description.as_deref().unwrap_or(""),
-                rego_source: req.rego_source.as_deref().unwrap_or(""),
+                rego_source,
             },
         )
         .await

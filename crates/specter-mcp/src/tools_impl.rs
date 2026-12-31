@@ -14,11 +14,11 @@ use serde_json::json;
 use specter_analyzer::{SpecterScoreReport, scan_repository};
 use specter_connectors::{sync_github_or_dry_run, sync_linear_or_dry_run};
 use specter_core::{
-    DeliveryAttestationInput, GateAttestationInput, Stage, check_role_permission,
-    check_stage_prerequisites,
+    Artifact, DeliveryAttestationInput, GateAttestationInput, Stage, approved_upstream_context,
+    check_role_permission, check_stage_prerequisites,
     provenance::{sign_delivery_attestation, sign_gate_attestation},
 };
-use specter_policy::{builtin_policy_packs, evaluate_policies};
+use specter_policy::{PolicyVerdict, evaluate_stage_gate};
 use std::collections::HashSet;
 use std::path::Path;
 use uuid::Uuid;
@@ -47,21 +47,43 @@ fn score_payload(report: &SpecterScoreReport) -> Result<serde_json::Value, McpEr
 }
 
 impl SpecterMcpServer {
+    /// Evaluate the stored artifact against the built-in packs and the tenant's own policies.
+    async fn evaluate_gate(&self, artifact: &Artifact) -> Result<PolicyVerdict, String> {
+        let ctx = &self.state.default_ctx;
+        let stage = Stage::parse(&artifact.stage).ok_or("invalid artifact stage")?;
+        let policies = self
+            .require_db()?
+            .list_custom_policies(ctx)
+            .await
+            .map_err(|e| e.to_string())?;
+        evaluate_stage_gate(ctx.org_id, stage, &artifact.content_json, &policies)
+            .map_err(|e| e.to_string())
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn handle_open_gate_pane(
         &self,
         p: OpenGatePaneParams,
     ) -> Result<CallToolResult, McpError> {
+        // Nothing has been evaluated yet, which must not be shown as a pass.
+        let not_evaluated =
+            |reason: &str| json!({ "passed": false, "violations": [reason], "warnings": [] });
         let mut sc = json!({
             "stage": "pipeline",
             "title": "Specter Pipeline Gate",
-            "policy": { "passed": true, "violations": [], "warnings": [] }
+            "policy": not_evaluated("No artifact was evaluated.")
         });
         if let (Some(db), Some(aid_str)) = (&self.state.db, &p.artifact_id)
             && let Ok(aid) = Uuid::parse_str(aid_str)
             && let Ok(art) = db.get_artifact(&self.state.default_ctx, aid).await
         {
-            let verdict = evaluate_policies(&builtin_policy_packs(), &art.content_json).ok();
+            let verdict = match self.evaluate_gate(&art).await {
+                Ok(verdict) => json!(verdict),
+                Err(error) => {
+                    tracing::error!(%error, "Gate pane evaluation failed");
+                    not_evaluated("Policy evaluation failed.")
+                }
+            };
             sc = json!({
                 "stage": art.stage,
                 "title": art.title,
@@ -226,10 +248,15 @@ impl SpecterMcpServer {
             Ok(pr) => pr,
             Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
         };
+        let existing = match db.list_artifacts(&self.state.default_ctx, project_id).await {
+            Ok(artifacts) => artifacts,
+            Err(e) => return json!({ "ok": false, "error": e.to_string() }).to_string(),
+        };
+        let upstream_context = approved_upstream_context(stage, &existing);
         let generated = match self
             .state
             .llm
-            .generate_stage(&project.name, stage, &p.prompt, "")
+            .generate_stage(&project.name, stage, &p.prompt, &upstream_context)
             .await
         {
             Ok(g) => g,
@@ -301,8 +328,10 @@ impl SpecterMcpServer {
                 .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         }
         let decision = p.decision.as_deref().unwrap_or("approved");
-        let verdict = evaluate_policies(&builtin_policy_packs(), &artifact.content_json)
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let verdict = self
+            .evaluate_gate(&artifact)
+            .await
+            .map_err(|e| McpError::internal_error(e, None))?;
         let eval_row = db
             .record_policy_evaluation(
                 &self.state.default_ctx,
@@ -332,6 +361,7 @@ impl SpecterMcpServer {
                 artifact.selected_option_id.as_deref(),
                 Some(verdict.passed),
             )
+            .and_then(|()| verdict.ensure_not_blocked(stage))
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         }
         let (envelope, sig_hex) = sign_gate_attestation(

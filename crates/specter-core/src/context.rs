@@ -1,10 +1,11 @@
 //! Compiles an approved project pipeline into a canonical, content-addressed AppContextSnapshot.
 
-use crate::domain::{Artifact, Project};
+use crate::domain::{Artifact, Project, Stage};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use specter_jcs::canonical_sha256_hex;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppContextArtifactRef {
@@ -94,4 +95,91 @@ pub fn compile_app_context(
         compiled_at: Utc::now(),
         markdown: md,
     })
+}
+
+/// JSON context for generating `stage`: the latest approved revision of every earlier stage.
+///
+/// Drafts, rejected and stale revisions are left out. Returns an empty string when nothing
+/// upstream has been approved.
+#[must_use]
+pub fn approved_upstream_context(stage: Stage, artifacts: &[Artifact]) -> String {
+    let mut latest: BTreeMap<u8, &Artifact> = BTreeMap::new();
+    for artifact in artifacts.iter().filter(|a| a.status == "approved") {
+        let Some(source) = Stage::parse(&artifact.stage) else {
+            continue;
+        };
+        // Variants are declared in pipeline order.
+        if source as u8 >= stage as u8 {
+            continue;
+        }
+        let slot = latest.entry(source as u8).or_insert(artifact);
+        if artifact.version > slot.version {
+            *slot = artifact;
+        }
+    }
+    if latest.is_empty() {
+        return String::new();
+    }
+    let entries: Vec<_> = latest
+        .values()
+        .map(|a| {
+            json!({
+                "stage": a.stage,
+                "version": a.version,
+                "title": a.title,
+                "selected_option_id": a.selected_option_id,
+                "content": a.content_json,
+            })
+        })
+        .collect();
+    json!(entries).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+    use uuid::Uuid;
+
+    fn artifact(stage: &str, version: i32, status: &str) -> Artifact {
+        Artifact {
+            id: Uuid::from_u128(version as u128),
+            org_id: Uuid::nil(),
+            project_id: Uuid::nil(),
+            stage: stage.into(),
+            version,
+            status: status.into(),
+            title: format!("{stage} v{version}"),
+            content_json: json!({ "stage": stage }),
+            content_md: String::new(),
+            content_sha256: String::new(),
+            selected_option_id: None,
+            parent_revision_id: None,
+            created_by: "test".into(),
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn upstream_context_keeps_latest_approved_earlier_stages() {
+        let artifacts = [
+            artifact("user_stories", 1, "approved"),
+            artifact("architecture", 1, "approved"),
+            artifact("prd_spec", 3, "draft"),
+            artifact("prd_spec", 2, "approved"),
+            artifact("prd_spec", 1, "approved"),
+            artifact("intent", 2, "stale"),
+            artifact("intent", 1, "approved"),
+        ];
+        let context = approved_upstream_context(Stage::Architecture, &artifacts);
+        let entries: Value = serde_json::from_str(&context).unwrap();
+        let titles: Vec<_> = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(titles, ["intent v1", "prd_spec v2"]);
+        assert_eq!(approved_upstream_context(Stage::Intent, &artifacts), "");
+    }
 }

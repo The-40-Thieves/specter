@@ -12,10 +12,11 @@ use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specter_core::{
-    GateAttestationInput, Stage, check_role_permission, check_stage_prerequisites,
-    compile_app_context, provenance::sign_gate_attestation,
+    Artifact, GateAttestationInput, Stage, TenantContext, approved_upstream_context,
+    check_role_permission, check_stage_prerequisites, compile_app_context,
+    provenance::sign_gate_attestation,
 };
-use specter_policy::{builtin_policy_packs, evaluate_policies};
+use specter_policy::{PolicyVerdict, evaluate_stage_gate};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -57,9 +58,15 @@ pub(crate) async fn generate_stage(
         .get_project(&ctx, project_id)
         .await
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+    let existing = state
+        .db
+        .list_artifacts(&ctx, project_id)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let upstream = approved_upstream_context(stage, &existing);
     let generated = state
         .llm
-        .generate_stage(&project.name, stage, &req.prompt, "")
+        .generate_stage(&project.name, stage, &req.prompt, &upstream)
         .await
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let artifact = state
@@ -182,6 +189,23 @@ pub(crate) async fn select_option(
     Ok(Json(json!(updated)))
 }
 
+/// Evaluate the stored artifact against the built-in packs and the tenant's own policies.
+async fn evaluate_gate(
+    state: &AppState,
+    ctx: &TenantContext,
+    artifact: &Artifact,
+) -> Result<PolicyVerdict, ApiError> {
+    let stage = Stage::parse(&artifact.stage)
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "invalid artifact stage".into()))?;
+    let policies = state
+        .db
+        .list_custom_policies(ctx)
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    evaluate_stage_gate(ctx.org_id, stage, &artifact.content_json, &policies)
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
 #[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn evaluate_artifact_policy(
     headers: HeaderMap,
@@ -195,8 +219,7 @@ pub(crate) async fn evaluate_artifact_policy(
         .get_artifact(&ctx, artifact_id)
         .await
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
-    let verdict = evaluate_policies(&builtin_policy_packs(), &artifact.content_json)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let verdict = evaluate_gate(&state, &ctx, &artifact).await?;
     let row = state
         .db
         .record_policy_evaluation(
@@ -325,8 +348,7 @@ pub(crate) async fn decide_gate(
         ));
     }
 
-    let verdict = evaluate_policies(&builtin_policy_packs(), &artifact.content_json)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let verdict = evaluate_gate(&state, &ctx, &artifact).await?;
     let eval_row = state
         .db
         .record_policy_evaluation(
@@ -359,6 +381,7 @@ pub(crate) async fn decide_gate(
             artifact.selected_option_id.as_deref(),
             Some(verdict.passed),
         )
+        .and_then(|()| verdict.ensure_not_blocked(stage))
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     }
 

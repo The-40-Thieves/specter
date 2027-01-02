@@ -40,7 +40,9 @@ fn rules() -> &'static [(&'static str, Regex)] {
                 r"(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}",
             ),
             ("anthropic_key", r"sk-ant-[A-Za-z0-9_-]{20,}"),
-            ("openai_key", r"\bsk-[A-Za-z0-9_-]{20,}"),
+            // Embedded keys need a recognizable project prefix or token run;
+            // unrestricted suffixes would also match the end of `task-...`.
+            ("openai_key", r"\bsk-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-)[A-Za-z0-9_-]{15,}|sk-[A-Za-z0-9_]{20,}[A-Za-z0-9_-]*"),
             ("google_api_key", r"AIza[0-9A-Za-z_-]{30,}"),
             ("xai_key", r"xai-[A-Za-z0-9_-]{20,}"),
             ("linear_key", r"lin_api_[A-Za-z0-9]{20,}"),
@@ -133,6 +135,25 @@ mod tests {
             assert_eq!(veil.counts.secrets, 1);
             assert!(veil.token_map.is_empty());
             assert!(veil.transformed.ends_with("before [MASKED_SECRET] after"));
+        }
+    }
+
+    #[test]
+    fn embedded_keys_are_masked_without_dropping_prefixes() {
+        for prefix in ["prefix_", "x", "9"] {
+            for kind in ["sk-proj-", "sk-"] {
+                let input = format!("{prefix}{kind}{}", "aB1".repeat(12));
+                assert!(has_potential_secret(&input));
+                assert_eq!(
+                    redact_secrets(&input).redacted,
+                    format!("{prefix}[REDACTED:openai_key]")
+                );
+                for mode in [VeilMode::Reversible, VeilMode::IrreversibleLog] {
+                    let veil = veil_process(&input, mode);
+                    assert_eq!(veil.transformed, format!("{prefix}[MASKED_SECRET]"));
+                    assert!(veil.token_map.is_empty());
+                }
+            }
         }
     }
 

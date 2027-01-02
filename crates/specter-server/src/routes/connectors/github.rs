@@ -249,7 +249,11 @@ fn decode_event(body: &[u8]) -> Result<Value, StatusCode> {
     if body.is_empty() || body.len() > 2 * 1024 * 1024 {
         return Err(BAD);
     }
-    let payload: Webhook = serde_json::from_slice(body).map_err(|_| BAD)?;
+    // The signature covers the original bytes. Reject duplicate keys at every
+    // depth and unsafe numeric IDs before decoding the validated projection.
+    let plain = specter_jcs::parse_plain_within(body, 32).map_err(|_| BAD)?;
+    let canonical = specter_jcs::canonicalize(&plain).map_err(|_| BAD)?;
+    let payload: Webhook = serde_json::from_str(&canonical).map_err(|_| BAD)?;
     serde_json::to_value(payload).map_err(|_| BAD)
 }
 

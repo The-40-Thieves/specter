@@ -14,6 +14,7 @@ fn body(now: DateTime<Utc>) -> Value {
 }
 #[test]
 fn reject_ambiguous_webhook_payloads() {
+    assert!(decode_event(br#"{"action":"submitted","repository":{"id":4,"full_name":"org/repo"},"review":{"id":1,"id":2}}"#).is_err());
     assert!(decode_event(br#"{"action":"opened","action":"submitted","repository":{}}"#).is_err());
     assert!(decode_event(br#"{"repository":[],"action":"opened"}"#).is_err());
     let fixture = serde_json::to_vec(&body(Utc::now())).unwrap();

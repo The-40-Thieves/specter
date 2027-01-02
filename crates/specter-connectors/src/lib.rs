@@ -233,13 +233,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn github_empty_secret_is_not_authentication() {
-        // Known SHA-256 MAC for empty key and empty message, not key material.
-        let sig = "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad";
-        assert!(!verify_hmac_sha256("", b"", sig));
-    }
-
-    #[test]
     fn allowlist_blocks_arbitrary_hosts() {
         assert!(ensure_allowlisted("https://api.github.com/repos/a/b").is_ok());
         assert!(ensure_allowlisted("https://evil.example.com/steal").is_err());
@@ -250,12 +243,17 @@ mod tests {
     fn hmac_verifier_accepts_valid_and_rejects_bad() {
         let mut key_bytes = [0u8; 32];
         getrandom::fill(&mut key_bytes).expect("csprng key generation");
-        let secret = hex::encode(key_bytes);
+        let mut secret = hex::encode(key_bytes);
         let payload = br#"{"action":"opened"}"#;
         let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
         mac.update(payload);
         let sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
         assert!(verify_hmac_sha256(&secret, payload, &sig));
         assert!(!verify_hmac_sha256(&secret, payload, "sha256=deadbeef"));
+        // Removing the configured secret must fail closed, even for a valid
+        // empty-key MAC (empty message test vector).
+        secret.clear();
+        let empty_mac = "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad";
+        assert!(!verify_hmac_sha256(&secret, b"", empty_mac));
     }
 }

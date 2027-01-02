@@ -1,5 +1,6 @@
 """Comment-only Linear sink. Caller MUST verify the report and attestation together first."""
 import http.client
+import hashlib
 import json
 import os
 import re
@@ -57,8 +58,10 @@ def preview(report: dict, attestation_url: str) -> dict:
     ])
     if workflow:
         body += f'\n\n[Workflow run]({workflow})'
+    # Linear requires v4 layout. This deterministic retry key is not a secret.
+    key = hashlib.sha256(attestation_url.encode()).digest()[:16]
     return dict(identifier=identifier, issueId=issue_id, body=body,
-                id=str(uuid.uuid5(uuid.NAMESPACE_URL, attestation_url)))
+                id=str(uuid.UUID(bytes=key, version=4)))
 
 
 _ISSUE_FIELDS = 'id identifier archivedAt team { id } project { id }'

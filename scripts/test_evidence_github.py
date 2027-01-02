@@ -120,11 +120,19 @@ class Evidence(unittest.TestCase):
         with patch.object(subprocess, 'run', side_effect=race), self.assertRaisesRegex(ValueError, 'stale'):
             gh.collect(2, HEAD, None)
 
+    def test_dismissal_changes_receipt_without_changing_count(self):
+        self.open_fixture()
+        review = dict(id=77, user={'id': 9}, state='APPROVED', commit_id=HEAD)
+        self.data['pulls/2/reviews?per_page=100'] = [[review]]
+        before = gh.collect(2, HEAD, None)
+        review['state'] = 'DISMISSED'
+        self.assertNotEqual(before, gh.collect(2, HEAD, None))
+
     def test_reviews_and_status(self):
         self.open_fixture()
         reviews = self.data['pulls/2/reviews?per_page=100'][0]
         def review(user, state):
-            reviews.append({'id': len(reviews) + 1, 'user': {'id': user}, 'state': state})
+            reviews.append({'id': len(reviews) + 1, 'user': {'id': user}, 'state': state, 'commit_id': HEAD})
         review(1, 'CHANGES_REQUESTED')
         review(1, 'COMMENTED')
         review(2, 'APPROVED')

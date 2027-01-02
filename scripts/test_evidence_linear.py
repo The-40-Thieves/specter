@@ -1,6 +1,7 @@
 """Offline routing and transport tests; no proof or verifier is simulated."""
 import json
 import unittest
+import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -23,6 +24,8 @@ class PreviewTests(unittest.TestCase):
         with patch.object(linear, 'os', None):
             plan = linear.preview(REPORT, URL)
         self.assertEqual(plan['identifier'], 'THE-2542')
+        self.assertEqual(uuid.UUID(plan['id']).version, 4)
+        self.assertEqual(plan['id'], linear.preview(REPORT, URL)['id'])
         self.assertEqual(plan['issueId'], '58df78ff-dbec-4602-9c7d-d9f062fd215e')
         for field in [URL, '/pull/1', REPORT['head'], REPORT['merge'], REPORT['tree']]:
             self.assertIn(field, plan['body'])

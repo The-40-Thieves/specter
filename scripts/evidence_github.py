@@ -142,6 +142,7 @@ def _reviews(number):
     pages = _get(f'pulls/{number}/reviews?per_page=100', pages=True)
     _require(isinstance(pages, list) and pages, 'missing review pages')
     decisions = {}
+    snapshot = []
     seen = set()
     for index, page in enumerate(pages):
         _require(isinstance(page, list) and len(page) <= 100
@@ -151,12 +152,14 @@ def _reviews(number):
             _require(key not in seen, 'overlapping review pages')
             seen.add(key)
             state = review['state']
+            snapshot.append(dict(id=key, state=state, user_id=_id(review['user']['id']),
+                                 commit=_sha(review['commit_id'])))
             if state in ('COMMENTED', 'DISMISSED'):
                 continue
             _require(state in ('APPROVED', 'CHANGES_REQUESTED'), 'pending or unknown review')
             decisions[_id(review['user']['id'])] = state
     _require('CHANGES_REQUESTED' not in decisions.values(), 'outstanding changes requested')
-    return len(seen)
+    return snapshot
 
 
 def _statuses(head):
@@ -212,7 +215,7 @@ def collect(number: int, expected_head: str, merge: str | None) -> dict:
                         reviewer=dict(review, verdict='CHECK_PASS', kind='independent_unattended_app',
                                       github_approval=False,
                                       exception=_exception(number, expected_head, merge)),
-                        status_ids=_statuses(expected_head), review_count=_reviews(number))
+                        status_ids=_statuses(expected_head), reviews=_reviews(number))
         if merge is not None:
             evidence['merge_ci'] = _merged(merge, base, expected_head, tree)
             evidence['merge_verified'] = True

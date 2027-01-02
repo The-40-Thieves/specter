@@ -1,3 +1,5 @@
+mod github;
+
 use crate::{ApiError, AppState, auth_ctx, rbac::require_admin, rbac::require_writer};
 use axum::{
     Json,
@@ -319,16 +321,25 @@ pub(crate) async fn webhook_github(
         .get("x-hub-signature-256")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if !verify_hmac_sha256(secret, &body, sig) {
+    if !sig.starts_with("sha256=")
+        || headers.get_all("x-hub-signature-256").iter().count() != 1
+        || !verify_hmac_sha256(secret, &body, sig)
+    {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "invalid webhook signature" })),
         );
     }
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({ "status": "accepted", "provider": "github" })),
-    )
+    match github::receive(&state, &headers, &body).await {
+        Ok(()) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"status":"verified","provider":"github","published":false})),
+        ),
+        Err(status) => (
+            status,
+            Json(json!({"error":"GitHub reconciliation rejected"})),
+        ),
+    }
 }
 
 #[tracing::instrument(level = "trace", skip_all)]

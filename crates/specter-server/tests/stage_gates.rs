@@ -52,12 +52,8 @@ struct Harness {
 
 impl Harness {
     async fn start() -> Self {
-        let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| {
-            "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into()
-        });
-        let app_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-            "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
-        });
+        let admin_url = std::env::var("DATABASE_ADMIN_URL").expect("set DATABASE_ADMIN_URL");
+        let app_url = std::env::var("DATABASE_URL").expect("set DATABASE_URL");
         // A separate organization keeps these custom policies away from other tests.
         let org = Uuid::now_v7();
         let admin = SpecterDb::connect(&admin_url, 1).await.unwrap();
@@ -200,6 +196,20 @@ impl Harness {
 
 fn intent() -> Value {
     json!({ "summary": "Bill customers monthly", "goals": ["GOAL-MARKER"], "data_classification": "internal" })
+}
+
+#[tokio::test]
+async fn unapproved_execution_is_a_tool_error_not_success() {
+    let h = Harness::start().await;
+    let mut args = json!({"runner":"mock","prompt":"preview","story_code":"WO-THE-2287"});
+    let preview = h.call_tool("specter_run_coding_agent", args.clone()).await;
+    assert!(preview.to_string().contains("dry_run"), "{preview}");
+    args["execute"] = json!(true);
+    let denied = h.call_tool("specter_run_coding_agent", args).await;
+    assert!(
+        denied["result"]["isError"] == true || denied["error"].is_object(),
+        "{denied}"
+    );
 }
 
 fn requirements() -> Value {

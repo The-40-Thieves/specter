@@ -159,6 +159,8 @@ pub(super) async fn request_contracts(app: &Router, id: &str) {
         "/api/v1/projects/{id}/sync/github",
         "/api/v1/projects/{id}/sync/linear",
         "/api/v1/projects/{id}/coding-agent/run",
+        "/api/v1/projects/{id}/automation/run",
+        "/api/v1/work-orders/{id}/approve",
         "/api/v1/projects/{id}/coding-agent/batch",
         "/api/v1/projects/{id}/code-scan",
         "/api/v1/services/{id}/infra-blueprint",

@@ -18,18 +18,39 @@ fn rules() -> &'static [(&'static str, Regex)] {
                 "private_key_block",
                 r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
             ),
-            ("aws_access_key", r"\bAKIA[0-9A-Z]{16}\b"),
+            // After complete blocks, a remaining header makes the entire suffix unsafe.
+            (
+                "private_key_header",
+                r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*\z",
+            ),
+            // Match the authority before provider tokens or Veil's reversible email rule.
+            (
+                "url_credentials",
+                r"(?i)\b[a-z][a-z0-9+.-]*://[^\s:/?#@]*:[^\s/?#]+@[^\s/?#]*",
+            ),
+            ("aws_access_key", r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
+            ("slack_token", r"\bxox[abprs]-[0-9A-Za-z_-]{10,}"),
+            ("stripe_key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"),
+            ("hf_token", r"\bhf_[A-Za-z0-9]{30,}"),
+            ("gitlab_token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
+            ("npm_token", r"\bnpm_[A-Za-z0-9]{36,}"),
+            ("bearer_token", r"(?i)\bBearer\s+[A-Za-z0-9._\-+/=]{24,}"),
             (
                 "github_token",
-                r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b",
+                r"(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}",
             ),
-            ("openai_key", r"\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b"),
-            ("anthropic_key", r"\bsk-ant-[A-Za-z0-9_-]{20,}\b"),
-            ("google_api_key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
-            ("bearer_token", r"(?i)\bBearer\s+[A-Za-z0-9._\-+/=]{24,}"),
+            ("anthropic_key", r"sk-ant-[A-Za-z0-9_-]{20,}"),
+            ("openai_key", r"sk-[A-Za-z0-9_-]{20,}"),
+            ("google_api_key", r"AIza[0-9A-Za-z_-]{30,}"),
+            ("xai_key", r"xai-[A-Za-z0-9_-]{20,}"),
+            ("linear_key", r"lin_api_[A-Za-z0-9]{20,}"),
+            (
+                "jwt",
+                r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+            ),
         ];
         defs.into_iter()
-            .filter_map(|(name, pat)| Regex::new(pat).ok().map(|r| (name, r)))
+            .map(|(name, pat)| (name, Regex::new(pat).expect("valid secret rule")))
             .collect()
     })
 }
@@ -37,6 +58,10 @@ fn rules() -> &'static [(&'static str, Regex)] {
 /// Redact known credential patterns from `input`.
 #[must_use]
 pub fn redact_secrets(input: &str) -> RedactionResult {
+    redact_with(input, |name| format!("[REDACTED:{name}]"))
+}
+
+pub(crate) fn redact_with(input: &str, marker: impl Fn(&str) -> String) -> RedactionResult {
     let mut out = input.to_string();
     let mut match_count = 0usize;
     let mut rule_hits = Vec::new();
@@ -45,9 +70,7 @@ pub fn redact_secrets(input: &str) -> RedactionResult {
         if count > 0 {
             match_count += count;
             rule_hits.push(*name);
-            out = re
-                .replace_all(&out, format!("[REDACTED:{name}]"))
-                .into_owned();
+            out = re.replace_all(&out, marker(name)).into_owned();
         }
     }
     RedactionResult {
@@ -64,8 +87,99 @@ pub fn has_potential_secret(input: &str) -> bool {
 }
 
 #[cfg(test)]
+mod pem_tests {
+    use super::*;
+    use crate::veil::{VeilMode, veil_process};
+
+    #[test]
+    fn masks_complete_then_truncated_key_through_eof() {
+        let label = "RSA PRIVATE KEY";
+        let input = format!(
+            "before -----BEGIN {label}-----\nfirst\n-----END {label}----- between \
+             -----BEGIN {label}-----\r\nfragment\r\nmore\r\n-----END RSA PRI"
+        );
+        let result = redact_secrets(&input);
+        assert_eq!(result.match_count, 2);
+        assert_eq!(
+            result.redacted,
+            "before [REDACTED:private_key_block] between [REDACTED:private_key_header]"
+        );
+        for mode in [VeilMode::Reversible, VeilMode::IrreversibleLog] {
+            let veil = veil_process(&input, mode);
+            assert_eq!(veil.counts.secrets, 2);
+            assert_eq!(
+                veil.transformed,
+                "before [MASKED_SECRET] between [MASKED_SECRET]"
+            );
+            assert!(veil.token_map.is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::veil::{VeilAction, VeilMode, veil_process};
+
+    fn check_secret(secret: &str, rule: &str) {
+        let input = format!("before {secret} after");
+        let result = redact_secrets(&input);
+        assert_eq!(result.rule_hits, [rule]);
+        assert_eq!(result.redacted, format!("before [REDACTED:{rule}] after"));
+        assert!(has_potential_secret(&input));
+        for mode in [VeilMode::Reversible, VeilMode::IrreversibleLog] {
+            let veil = veil_process(&format!("me@example.org {input}"), mode);
+            assert_eq!(veil.action, VeilAction::Mask);
+            assert_eq!(veil.counts.secrets, 1);
+            assert!(veil.token_map.is_empty());
+            assert!(veil.transformed.ends_with("before [MASKED_SECRET] after"));
+        }
+    }
+
+    #[test]
+    fn slack() {
+        check_secret(&format!("xoxb-123-{}", "z".repeat(24)), "slack_token");
+    }
+
+    #[test]
+    fn stripe() {
+        for prefix in ["sk_live_", "rk_test_"] {
+            check_secret(&format!("{prefix}{}", "a".repeat(24)), "stripe_key");
+        }
+    }
+
+    #[test]
+    fn hugging_face() {
+        check_secret(&format!("hf_{}", "a".repeat(34)), "hf_token");
+    }
+
+    #[test]
+    fn gitlab() {
+        check_secret(&format!("glpat-{}-", "a".repeat(19)), "gitlab_token");
+    }
+
+    #[test]
+    fn npm() {
+        check_secret(&format!("npm_{}", "a".repeat(36)), "npm_token");
+    }
+
+    #[test]
+    fn temporary_aws() {
+        check_secret(&format!("ASIA{}", "X".repeat(16)), "aws_access_key");
+    }
+
+    #[test]
+    fn url_credentials_are_secrets_not_reversible_email() {
+        for host in ["localhost", "db.example.org", "[::1]"] {
+            let url = format!("postgresql://{}@{host}:5432/db", "user:a:b%40c");
+            assert_eq!(redact_secrets(&url).rule_hits, ["url_credentials"]);
+            let result = veil_process(&url, VeilMode::Reversible);
+            assert_eq!(result.action, VeilAction::Mask);
+            assert_eq!(result.transformed, "[MASKED_SECRET]/db");
+            assert!(result.token_map.is_empty());
+        }
+        assert!(!has_potential_secret("https://example.org/path/a:b@host"));
+    }
 
     #[test]
     fn redacts_tokens_without_touching_plain_text() {

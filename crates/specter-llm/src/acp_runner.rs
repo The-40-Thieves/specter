@@ -3,10 +3,10 @@
 //! binary speaking newline-delimited JSON-RPC (`initialize` -> `session/new` -> `session/prompt`).
 
 use serde_json::{Value, json};
-use specter_core::exec::{find_cli, wrap_command_for_platform};
+use specter_core::exec::{child_command, find_cli, wrap_command_for_platform};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -75,7 +75,7 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     let arg_refs: Vec<&str> = cfg.args.iter().map(String::as_str).collect();
     let (prog, argv) = wrap_command_for_platform(&exe, &arg_refs, cfg!(windows));
 
-    let mut child = Command::new(&prog)
+    let mut child = child_command(&prog)
         .args(&argv)
         .current_dir(&cfg.cwd)
         .stdin(Stdio::piped())

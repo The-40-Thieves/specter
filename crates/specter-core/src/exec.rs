@@ -172,6 +172,33 @@ pub fn wrap_command_for_platform(
     }
 }
 
+/// Start with only tool lookup, profile, temporary directory and OS paths.
+/// Callers may add explicit overrides (e.g. a private Git recovery index).
+#[must_use]
+pub fn child_command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.env_clear();
+    for key in [
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    cmd
+}
+
 /// Run an external executable with explicit argv, env overrides, and a hard timeout.
 pub fn run_command_with_timeout(
     exe: &Path,
@@ -181,7 +208,7 @@ pub fn run_command_with_timeout(
     timeout: Duration,
 ) -> std::io::Result<ExecOutput> {
     let (program, argv) = wrap_command_for_platform(exe, args, cfg!(windows));
-    let mut cmd = Command::new(&program);
+    let mut cmd = child_command(&program);
     cmd.args(&argv)
         .current_dir(cwd)
         .stdin(Stdio::null())

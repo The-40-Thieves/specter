@@ -12,12 +12,20 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specter_core::{compile_app_context, escape_html};
-use specter_db::NewWorkOrder;
+use specter_db::{DbError, LinearDraft, NewWorkOrder};
 use specter_llm::{WorkOrderBatchNode, compute_batch_execution_layers};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct CreateWorkOrderReq {
+#[serde(untagged)]
+pub(crate) enum CreateWorkOrderReq {
+    Linear(LinearDraft),
+    Manual(ManualWorkOrder),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ManualWorkOrder {
     artifact_id: Option<Uuid>,
     code: String,
     epic: Option<String>,
@@ -38,7 +46,7 @@ pub(crate) async fn list_work_orders(
     let ctx = auth_ctx(&headers, &state).await?;
     let rows = state
         .db
-        .list_work_orders(&ctx, project_id)
+        .work_order_details(&ctx, project_id)
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "work_orders": rows })))
@@ -53,6 +61,17 @@ pub(crate) async fn create_work_order(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
+    let req = match req {
+        CreateWorkOrderReq::Linear(draft) => {
+            let wo = state
+                .db
+                .import_linear(&ctx, project_id, &draft)
+                .await
+                .map_err(review_error)?;
+            return Ok((StatusCode::CREATED, Json(json!({ "work_order": wo }))));
+        }
+        CreateWorkOrderReq::Manual(req) => req,
+    };
     let deps = req.depends_on.unwrap_or_else(|| json!([]));
     let ac = req.acceptance_criteria.unwrap_or_else(|| json!([]));
     let wo = state
@@ -73,8 +92,42 @@ pub(crate) async fn create_work_order(
             },
         )
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(review_error)?;
     Ok((StatusCode::CREATED, Json(json!({ "work_order": wo }))))
+}
+
+fn review_error(err: DbError) -> ApiError {
+    match err {
+        DbError::Conflict(message) => ApiError(StatusCode::CONFLICT, message),
+        DbError::NotFound(message) => ApiError(StatusCode::NOT_FOUND, message),
+        _ => ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "work order operation failed".into(),
+        ),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ApprovalReq {
+    revision: Uuid,
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) async fn approve_work_order(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<ApprovalReq>,
+) -> Result<Json<Value>, ApiError> {
+    let ctx = auth_ctx(&headers, &state).await?;
+    require_writer(&ctx)?;
+    let wo = state
+        .db
+        .approve_work_order(&ctx, id, req.revision)
+        .await
+        .map_err(review_error)?;
+    Ok(Json(json!({"work_order":wo})))
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,7 +158,7 @@ pub(crate) async fn update_work_order_status(
             req.commit_sha.as_deref(),
         )
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(review_error)?;
     Ok(Json(json!({ "work_order": wo })))
 }
 
@@ -124,7 +177,7 @@ pub(crate) async fn batch_plan_work_orders(
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let nodes: Vec<WorkOrderBatchNode> = rows
         .iter()
-        .filter(|w| w.status != "completed" && w.status != "blocked")
+        .filter(|w| !matches!(w.status.as_str(), "completed" | "blocked" | "in_review"))
         .map(|w| WorkOrderBatchNode {
             code: w.code.clone(),
             depends_on: w

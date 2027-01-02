@@ -1,0 +1,23 @@
+{
+  "code": "WO-THE-2287",
+  "linear_issue": {
+    "id": "4eb5248d-ef0c-491a-b723-44e98c1d84f7",
+    "identifier": "THE-2287",
+    "updated_at": "2027-01-02T01:31:49.481Z",
+    "title": "Secret redaction misses bare Slack, Stripe, Hugging Face, GitLab, npm and temporary AWS keys",
+    "url": "https://linear.app/the-13th-letter/issue/THE-2287",
+    "acceptance_criteria": [
+      "Each type above is redacted, with a test per type",
+      "Both filters share one list of secret patterns",
+      "Credentials in URLs have their own rule"
+    ]
+  },
+  "scope": "Unify core redaction and Veil. Cover Slack, Stripe, Hugging Face, GitLab, npm, temporary AWS keys and URL credentials. Remove credential fallbacks flagged in database integration tests. Do not publish or approve.",
+  "acceptance_checks": [
+    "Reproduce seven failing synthetic Rust tests on 004c3a65de1e80f33c8c59a7e35ed48ed9bc01b9 and pass the same tests after correction.",
+    "Check both redaction paths and ensure secrets cannot enter reversible token maps.",
+    "Run the workspace suite against disposable PostgreSQL and require zero scan findings."
+  ],
+  "blockers": [],
+  "required_reviewer": "security-reviewer"
+}

@@ -14,10 +14,8 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use specter_db::{NewAgentRun, NewRoadmapItem};
-use specter_llm::{
-    CodingAgentRequest, WorkOrderBatchNode, compute_batch_execution_layers, run_work_order_agent,
-};
+use specter_db::NewRoadmapItem;
+use specter_llm::{CodingAgentRequest, WorkOrderBatchNode, compute_batch_execution_layers};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -308,7 +306,7 @@ pub(crate) async fn run_coding_agent_batch(
     State(state): State<AppState>,
     Path(project_id): Path<Uuid>,
     Json(req): Json<BatchAgentReq>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<(StatusCode, Json<Value>), ApiError> {
     let ctx = auth_ctx(&headers, &state).await?;
     require_writer(&ctx)?;
     let dry_run = !req.execute.unwrap_or(false);
@@ -349,43 +347,85 @@ pub(crate) async fn run_coding_agent_batch(
     let mode = req.mode.unwrap_or_else(|| "sequential".into());
 
     let mut runs = Vec::new();
-    for wo in actionable.iter().take(20) {
-        let res = run_work_order_agent(&CodingAgentRequest {
-            runner: req.runner.clone(),
-            story_code: wo.code.clone(),
-            prompt: format!("{}\n{}", wo.title, wo.description),
-            repo_path: repo_path.clone(),
-            dry_run,
-            use_worktree: true,
-            verify_cmd: None,
-            auto_commit: false,
-            auto_pr: false,
-            acp_command: None,
-        });
-        let out_val = serde_json::to_value(&res).unwrap_or(json!({}));
-        let in_val = json!({ "mode": mode, "dry_run": dry_run, "story_code": wo.code });
-        let _ = state
-            .db
-            .record_agent_run(
-                &ctx,
-                &NewAgentRun {
-                    project_id: Some(project_id),
-                    work_order_id: Some(wo.id),
-                    runner: &res.runner,
-                    mode: &mode,
-                    status: &res.status,
-                    branch_name: Some(&res.branch_name),
-                    pr_url: None,
-                    input_json: &in_val,
-                    output_json: &out_val,
-                    duration_ms: res.duration_ms as i32,
-                    error_text: None,
+    let dispatch = specter_mcp::dispatch::Dispatch {
+        db: Some(&state.db),
+        ctx: &ctx,
+        project: Some(project_id),
+        mode: "batch",
+    };
+    if !dry_run && (mode != "sequential" || actionable.is_empty() || actionable.len() > 20) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "live batches require 1–20 sequential work orders".into(),
+        ));
+    }
+    // Pin every approval before the first side effect; a later reapproval must not
+    // silently substitute new instructions into an already running batch.
+    let mut plan = Vec::new();
+    for code in layers.iter().flatten().take(20) {
+        let wo = actionable
+            .iter()
+            .find(|w| w.code == *code)
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "unknown order".into()))?;
+        let revision = if dry_run {
+            None
+        } else {
+            let (id, revision, _) = state
+                .db
+                .approved_dispatch(ctx.org_id, project_id, code)
+                .await
+                .map_err(|_| {
+                    ApiError(
+                        StatusCode::FORBIDDEN,
+                        "work order not approved or blocked".into(),
+                    )
+                })?;
+            if id != wo.id {
+                return Err(ApiError(StatusCode::FORBIDDEN, "work order changed".into()));
+            }
+            Some(revision)
+        };
+        plan.push((wo, revision));
+    }
+    for (wo, revision) in plan {
+        let result = dispatch
+            .run_pinned(
+                CodingAgentRequest {
+                    runner: req.runner.clone(),
+                    story_code: wo.code.clone(),
+                    prompt: format!("{}\n{}", wo.title, wo.description),
+                    repo_path: repo_path.clone(),
+                    dry_run,
+                    use_worktree: true,
+                    verify_cmd: None,
+                    auto_commit: false,
+                    auto_pr: false,
+                    acp_command: None,
                 },
+                Some(wo.id),
+                revision,
             )
             .await;
+        let res = match result {
+            Ok(res) => res,
+            Err(error) if runs.is_empty() => return Err(ApiError(StatusCode::FORBIDDEN, error)),
+            Err(error) => {
+                return Ok((
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "mode":mode, "layers":layers, "runs":runs, "error":error, "stopped_at":wo.code
+                    })),
+                ));
+            }
+        };
+        let stop = !dry_run && (res.status != "succeeded" || res.verification_passed != Some(true));
         runs.push(res);
+        if stop {
+            break;
+        }
     }
-    Ok(Json(
-        json!({ "mode": mode, "layers": layers, "runs": runs }),
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "mode": mode, "layers": layers, "runs": runs })),
     ))
 }

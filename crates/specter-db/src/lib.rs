@@ -11,6 +11,7 @@ mod artifacts;
 mod connectors;
 mod governance;
 mod governance_ops;
+mod linear_drafts;
 pub mod neon;
 mod projects;
 mod provenance;
@@ -20,6 +21,7 @@ mod workflow_ops;
 
 pub use connectors::ConnectorConfigRow;
 pub use governance_ops::{NewCustomPolicy, NewCustomStage, NewKbDoc};
+pub use linear_drafts::{DraftReceipt, LinearDraft, LinearIssue};
 pub use registry_ops::NewAgentRun;
 pub use services_ops::NewService;
 pub use sqlx as sqlx_exports;

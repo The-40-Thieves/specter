@@ -13,6 +13,7 @@ pub struct WorktreeHandle {
     pub repo_root: PathBuf,
     pub worktree_path: PathBuf,
     pub branch_name: String,
+    pub base_sha: String,
 }
 
 fn sanitize_slug(story_code: &str) -> Result<String, String> {
@@ -77,7 +78,12 @@ pub fn create_isolated_worktree_within(
     if slug.contains("..") || slug.contains('/') || slug.contains('\\') {
         return Err("sanitized worktree slug contains invalid path characters".into());
     }
-    let branch_name = format!("specter/wo-{slug}");
+    // A retry must never reset a retained branch, including one with unpublished commits.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "invalid system time")?
+        .as_nanos();
+    let branch_name = format!("specter/wo-{slug}-{stamp}");
     let worktrees_dir = canonical_root.join(".specter").join("worktrees");
     if !worktrees_dir.starts_with(&canonical_root) {
         return Err("worktrees directory escaped repo_root".into());
@@ -99,19 +105,34 @@ pub fn create_isolated_worktree_within(
         .map(str::to_string)
         .unwrap_or_else(|| worktree_path.to_string_lossy().to_string());
 
-    if worktree_path.exists() {
-        let _ = run_command_with_timeout(
-            &git,
-            &["worktree", "remove", "--force", &wt_str],
-            &canonical_root,
-            &[],
-            Duration::from_secs(GIT_TIMEOUT_SECS),
-        );
+    // A previous recovery outage may have left the only copy here.
+    if worktree_path
+        .try_exists()
+        .map_err(|_| "cannot inspect worktree path")?
+    {
+        return Err(format!("worktree already exists; retained at {wt_str}"));
     }
 
+    let base = run_command_with_timeout(
+        &git,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{base_ref}^{{commit}}"),
+        ],
+        &canonical_root,
+        &[],
+        Duration::from_secs(GIT_TIMEOUT_SECS),
+    )
+    .map_err(|_| "could not resolve worktree base")?;
+    if !base.success {
+        return Err("invalid worktree base".into());
+    }
+    let base_sha = base.stdout.trim().to_owned();
     let out = run_command_with_timeout(
         &git,
-        &["worktree", "add", "-B", &branch_name, &wt_str, base_ref],
+        &["worktree", "add", "-b", &branch_name, &wt_str, &base_sha],
         &canonical_root,
         &[],
         Duration::from_secs(GIT_TIMEOUT_SECS),
@@ -125,6 +146,7 @@ pub fn create_isolated_worktree_within(
         repo_root: canonical_root,
         worktree_path,
         branch_name,
+        base_sha,
     })
 }
 
@@ -178,7 +200,7 @@ pub fn run_verify_in_worktree(
     cmd: &[String],
 ) -> Result<(bool, String), String> {
     let Some(first) = cmd.first() else {
-        return Ok((true, "no verify command specified".into()));
+        return Err("verification command required".into());
     };
     let exe = find_cli(first).ok_or_else(|| format!("verify binary '{first}' not found"))?;
     let args: Vec<&str> = cmd.iter().skip(1).map(String::as_str).collect();
@@ -226,16 +248,22 @@ pub fn commit_and_optional_pr(
     let Ok(st) = status else {
         return (None, None, "git status failed".into());
     };
+    if !st.success {
+        return (None, None, "git status failed".into());
+    }
     if st.stdout.trim().is_empty() {
         return (None, None, "no changes to commit in worktree".into());
     }
-    let _ = run_command_with_timeout(
+    let staged = run_command_with_timeout(
         &git,
         &["add", "-A"],
         worktree_path,
         &[],
         Duration::from_secs(GIT_TIMEOUT_SECS),
     );
+    if !staged.is_ok_and(|o| o.success) {
+        return (None, None, "git add failed".into());
+    }
     let msg = format!("[{story_code}] {title}");
     let commit = run_command_with_timeout(
         &git,
@@ -265,6 +293,9 @@ pub fn commit_and_optional_pr(
     .filter(|o| o.success)
     .map(|o| o.stdout.trim().to_string());
 
+    if sha.as_deref().is_none_or(str::is_empty) {
+        return (None, None, "commit lookup failed".into());
+    }
     let mut pr_url = None;
     let mut note = format!("committed {}", sha.as_deref().unwrap_or("HEAD"));
     if auto_pr {
@@ -276,12 +307,17 @@ pub fn commit_and_optional_pr(
                 &[],
                 Duration::from_secs(GIT_TIMEOUT_SECS),
             ) {
-                if pr.success {
+                if pr.success
+                    && pr.stdout.trim().starts_with("https://")
+                    && pr.stdout.trim().contains("/pull/")
+                {
                     pr_url = Some(pr.stdout.trim().to_string());
                     note = format!("{note}; opened PR");
                 } else {
-                    note = format!("{note}; gh pr skipped: {}", pr.stderr.trim());
+                    note = format!("{note}; PR publication failed");
                 }
+            } else {
+                note = format!("{note}; gh failed to run");
             }
         } else {
             note = format!("{note}; gh CLI not installed");
@@ -340,7 +376,7 @@ mod tests {
         )
         .expect("worktree created");
         assert!(handle.worktree_path.is_dir());
-        assert_eq!(handle.branch_name, "specter/wo-wo-001");
+        assert!(handle.branch_name.starts_with("specter/wo-wo-001-"));
 
         std::fs::write(handle.worktree_path.join("feature.txt"), "hello").unwrap();
         let (sha, pr, note) =
@@ -350,6 +386,15 @@ mod tests {
 
         remove_isolated_worktree(&handle);
         assert!(!handle.worktree_path.exists());
+        let retry =
+            create_isolated_worktree_within(root, &[canonical_root], "WO-001", "HEAD").unwrap();
+        assert_ne!(retry.branch_name, handle.branch_name);
+        remove_isolated_worktree(&retry);
+    }
+
+    #[test]
+    fn empty_verifier_is_not_a_pass() {
+        assert!(run_verify_in_worktree(Path::new("."), &[]).is_err());
     }
 
     #[test]

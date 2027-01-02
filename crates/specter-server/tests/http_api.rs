@@ -54,12 +54,8 @@ async fn send_json(
 
 #[tokio::test]
 async fn full_http_api_rbac_metrics_and_workflows() {
-    let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| {
-        "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into()
-    });
-    let app_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
-    });
+    let admin_url = std::env::var("DATABASE_ADMIN_URL").expect("set DATABASE_ADMIN_URL");
+    let app_url = std::env::var("DATABASE_URL").expect("set DATABASE_URL");
     let admin_db = SpecterDb::connect(&admin_url, 2)
         .await
         .expect("admin pg connect");

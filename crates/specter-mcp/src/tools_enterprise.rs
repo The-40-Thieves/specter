@@ -19,7 +19,7 @@ use specter_core::{
     veil::{VeilMode, veil_process},
 };
 use specter_db::{NewService, NewWorkOrder};
-use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
+use specter_llm::{CodingAgentRequest, run_review_board};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -82,7 +82,7 @@ impl SpecterMcpServer {
                 })
                 .to_string()
             }
-            "list" => {
+            "list" | "create" | "import_linear" => {
                 let Ok(db) = self.require_db() else {
                     return json!({ "ok": false, "error": "database not connected" }).to_string();
                 };
@@ -90,17 +90,55 @@ impl SpecterMcpServer {
                     return json!({ "ok": false, "error": "valid project_id required" })
                         .to_string();
                 };
-                crate::format_tool_result(db.list_work_orders(&self.state.default_ctx, pid).await)
-            }
-            "create" => {
-                let Ok(db) = self.require_db() else {
-                    return json!({ "ok": false, "error": "database not connected" }).to_string();
-                };
-                let Some(Ok(pid)) = p.project_id.as_deref().map(Uuid::parse_str) else {
-                    return json!({ "ok": false, "error": "valid project_id required" })
-                        .to_string();
-                };
-                let empty = json!([]);
+                let ctx = &self.state.default_ctx;
+                if p.action == "list" {
+                    return crate::format_tool_result(db.work_order_details(ctx, pid).await);
+                }
+                if p.action == "import_linear"
+                    || p.linear_issue.is_some()
+                    || p.scope.is_some()
+                    || p.acceptance_checks.is_some()
+                    || p.blockers.is_some()
+                    || p.required_reviewer.is_some()
+                {
+                    let (
+                        Some(code),
+                        Some(issue),
+                        Some(scope),
+                        Some(acceptance_checks),
+                        Some(blockers),
+                        Some(required_reviewer),
+                    ) = (
+                        p.code,
+                        p.linear_issue,
+                        p.scope,
+                        p.acceptance_checks,
+                        p.blockers,
+                        p.required_reviewer,
+                    )
+                    else {
+                        return json!({"ok": false, "error": "supply code, linear_issue, scope, acceptance_checks, blockers and required_reviewer"}).to_string();
+                    };
+                    let draft = specter_db::LinearDraft {
+                        code,
+                        scope,
+                        acceptance_checks,
+                        blockers,
+                        required_reviewer,
+                        linear_issue: specter_db::LinearIssue {
+                            id: issue.id,
+                            identifier: issue.identifier,
+                            title: issue.title,
+                            description: issue.description,
+                            acceptance_criteria: issue.acceptance_criteria,
+                            url: issue.url,
+                            updated_at: issue.updated_at,
+                        },
+                    };
+                    return crate::format_tool_result(db.import_linear(ctx, pid, &draft).await);
+                }
+                let deps = json!(p.depends_on.unwrap_or_default());
+                let checks = json!(p.acceptance_criteria.unwrap_or_default());
                 crate::format_tool_result(
                     db.create_work_order(
                         &self.state.default_ctx,
@@ -108,13 +146,13 @@ impl SpecterMcpServer {
                             project_id: pid,
                             artifact_id: None,
                             code: p.code.as_deref().unwrap_or("WO-001"),
-                            epic: "Core",
+                            epic: p.epic.as_deref().unwrap_or("Core"),
                             title: p.title.as_deref().unwrap_or("Work Order"),
                             description: p.description.as_deref().unwrap_or(""),
                             priority: p.priority.as_deref().unwrap_or("P1"),
-                            depends_on: &empty,
-                            execution_layer: 0,
-                            acceptance_criteria: &empty,
+                            depends_on: &deps,
+                            execution_layer: p.execution_layer.unwrap_or(0),
+                            acceptance_criteria: &checks,
                         },
                     )
                     .await,
@@ -127,25 +165,37 @@ impl SpecterMcpServer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn handle_run_coding_agent(&self, p: RunCodingAgentParams) -> String {
-        let raw_repo = p.repo_path.unwrap_or_else(|| ".".into());
-        let valid_repo = match validate_workspace_dir(Path::new(&raw_repo)) {
-            Ok(p) => p,
-            Err(e) => return json!({ "ok": false, "error": e }).to_string(),
-        };
-        let res = run_work_order_agent(&CodingAgentRequest {
-            runner: p.runner,
-            story_code: p.story_code,
-            prompt: p.prompt,
-            repo_path: valid_repo.display().to_string(),
-            dry_run: !p.execute.unwrap_or(false),
-            use_worktree: p.use_worktree.unwrap_or(false),
-            verify_cmd: p.verify_cmd,
-            auto_commit: p.auto_commit.unwrap_or(false),
-            auto_pr: p.auto_pr.unwrap_or(false),
-            acp_command: p.acp_command,
-        });
-        serde_json::to_string_pretty(&res).unwrap_or_default()
+    pub(crate) async fn handle_run_coding_agent(
+        &self,
+        p: RunCodingAgentParams,
+    ) -> Result<crate::CallToolResult, crate::McpError> {
+        let res = crate::dispatch::Dispatch {
+            db: self.state.db.as_ref(),
+            ctx: &self.state.default_ctx,
+            project: crate::dispatch::project_id().ok(),
+            mode: "mcp",
+        }
+        .run(
+            CodingAgentRequest {
+                runner: p.runner,
+                story_code: p.story_code,
+                prompt: p.prompt,
+                repo_path: p.repo_path.unwrap_or_else(|| ".".into()),
+                dry_run: !p.execute.unwrap_or(false),
+                use_worktree: p.use_worktree.unwrap_or(false),
+                verify_cmd: p.verify_cmd,
+                auto_commit: p.auto_commit.unwrap_or(false),
+                auto_pr: p.auto_pr.unwrap_or(false),
+                acp_command: p.acp_command,
+            },
+            None,
+        )
+        .await
+        .map_err(|e| crate::McpError::invalid_request(e, None))?;
+        let mut reply =
+            crate::CallToolResult::success(vec![crate::ContentBlock::text(json!(res).to_string())]);
+        reply.is_error = Some(!matches!(res.status.as_str(), "dry_run" | "succeeded"));
+        Ok(reply)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

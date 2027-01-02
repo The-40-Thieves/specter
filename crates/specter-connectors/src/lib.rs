@@ -3,6 +3,7 @@
 
 pub mod catalog;
 pub mod extra_clients;
+pub mod github;
 pub mod sync;
 
 pub use catalog::{ConnectorCatalogItem, connector_catalog};
@@ -55,6 +56,9 @@ fn ensure_allowlisted(raw_url: &str) -> Result<Url, ConnectorError> {
 /// Constant-time HMAC-SHA256 webhook verifier (handles GitHub `sha256=<hex>` and raw hex).
 #[must_use]
 pub fn verify_hmac_sha256(secret: &str, body: &[u8], signature_header: &str) -> bool {
+    if secret.trim().is_empty() {
+        return false;
+    }
     let hex_sig = signature_header
         .trim()
         .strip_prefix("sha256=")
@@ -227,6 +231,13 @@ impl LinearClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_empty_secret_is_not_authentication() {
+        let mac = HmacSha256::new_from_slice(&[]).unwrap();
+        let sig = hex::encode(mac.finalize().into_bytes());
+        assert!(!verify_hmac_sha256("", b"", &sig));
+    }
 
     #[test]
     fn allowlist_blocks_arbitrary_hosts() {

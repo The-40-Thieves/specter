@@ -80,6 +80,13 @@ jobs:
           subject-name: specter-evidence.json
           subject-digest: sha256:${{ needs.receive.outputs.digest }}
           create-storage-record: false
+      # The attestation exists by now. Withhold its bundle if main moved while signing.
+      - name: Reject a main revision superseded during signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api repos/The-40-Thieves/specter/git/ref/heads/main --jq '.object.sha')
+          test "$current" = "$GITHUB_SHA"
       - name: Save Sigstore bundle
         env:
           BUNDLE: ${{ steps.sign.outputs.bundle-path }}

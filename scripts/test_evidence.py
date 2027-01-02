@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+from pathlib import Path
 from unittest.mock import patch
 
 
@@ -80,6 +81,15 @@ class Receiver(unittest.TestCase):
             get.return_value['object']['sha'] = evidence.MERGE
             with self.assertRaisesRegex(ValueError, 'main'):
                 evidence.collect_report('historical', evidence.MERGE, None, {})
+
+    def test_signing_job_rechecks_main_before_saving_the_bundle(self):
+        workflow = Path(__file__).resolve().parents[1] / '.github/workflows/evidence.yml'
+        job = workflow.read_text(encoding='utf-8').split('\n  sign:\n')[1].split('\n  verify:\n')[0]
+        before, after = job.split('uses: actions/attest@')
+        after = after.split('name: Save Sigstore bundle')[0]
+        for part in (before, after):
+            self.assertIn('git/ref/heads/main', part)
+            self.assertIn('test "$current" = "$GITHUB_SHA"', part)
 
     def test_tampered_receipt_cannot_reach_linear(self):
         from evidence import check_digest

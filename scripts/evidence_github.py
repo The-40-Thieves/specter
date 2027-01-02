@@ -70,11 +70,16 @@ WORKFLOW = '.github/workflows/ci.yml'
 WORKFLOW_ID = 474292441
 
 
-def _complete(response, field):
-    rows = response[field]
-    total = response['total_count']
-    _require(isinstance(rows, list) and type(total) is int and len(rows) == total <= 100,
-             'incomplete GitHub result')
+def _complete(pages, field):
+    _require(isinstance(pages, list) and pages, 'missing result pages')
+    rows = []
+    for page in pages:
+        _require(isinstance(page[field], list), 'incomplete GitHub result')
+        rows.extend(page[field])
+    # Every page repeats the total. A different total means the result changed mid-read.
+    total = len(rows)
+    _require(all(type(page['total_count']) is int and page['total_count'] == total
+                 for page in pages), 'incomplete GitHub result')
     _require(len({_id(row['id']) for row in rows}) == total, 'duplicate result ID')
     return rows
 
@@ -109,7 +114,8 @@ def _workflow(jobs, sha, branch, number, merged):
 
 def _checks(sha, branch, number, *, merged=False):
     required = REQUIRED if number else CI
-    runs = _complete(_get(f'commits/{sha}/check-runs?filter=all&per_page=100'), 'check_runs')
+    runs = _complete(_get(f'commits/{sha}/check-runs?filter=all&per_page=100', pages=True),
+                     'check_runs')
     matched = {}
     outside_ci = []
     for row in runs:
@@ -163,11 +169,11 @@ def _reviews(number):
 
 
 def _statuses(head):
-    summary = _get(f'commits/{head}/status?per_page=100')
-    rows = _complete(summary, 'statuses')
+    pages = _get(f'commits/{head}/status?per_page=100', pages=True)
+    rows = _complete(pages, 'statuses')
     # GitHub reports pending for a SHA without any legacy status contexts.
-    _require(summary['sha'] == head and (summary['state'] == 'success' or
-             (not rows and summary['state'] == 'pending'))
+    _require(all(page['sha'] == head and (page['state'] == 'success' or
+                 (not rows and page['state'] == 'pending')) for page in pages)
              and all(row['state'] == 'success' for row in rows), 'unsuccessful commit status')
     return sorted(row['id'] for row in rows)
 

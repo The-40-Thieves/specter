@@ -1,5 +1,7 @@
 # Specter
 
+[![Specter project overview](https://the40thieves.dev/og/card/specter.svg?v=glass-1)](https://the40thieves.dev/specter/)
+
 [![Specter CI](https://github.com/The-40-Thieves/specter/actions/workflows/ci.yml/badge.svg)](https://github.com/The-40-Thieves/specter/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![MCP Spec](https://img.shields.io/badge/MCP-2026--07--28-brightgreen.svg)](https://modelcontextprotocol.io)
@@ -98,7 +100,7 @@ specter mcp                                   # rmcp 3.17.1 stdio MCP server (20
 
 ## Architecture & Development
 
-Start with the [contributor guide](CONTRIBUTING.md) for local setup, dependency changes, scoring assumptions and the review checklist.
+Start with the [contributor guide](CONTRIBUTING.md) for the contributor agreement, signed commits, local setup, dependency changes, scoring assumptions and the review checklist. Report vulnerabilities through the [security policy](https://github.com/The-40-Thieves/.github/blob/main/SECURITY.md), not a public issue.
 
 The [Neon source index](scripts/code-index/README.md) tracks pushes to `main`. Query `code_index.latest` in `specter_code` to check the indexed Git revision before using search results.
 

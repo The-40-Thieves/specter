@@ -1,5 +1,14 @@
 # Contributing to Specter
 
+This guide adds to the [organization contribution guide](https://github.com/The-40-Thieves/.github/blob/main/CONTRIBUTING.md), which covers licensing, pull requests and releases.
+
+## Before your first pull request
+
+- Sign the [Contributor License Agreement](https://github.com/The-40-Thieves/.github/blob/main/CLA.md). CLA Assistant comments on your first pull request with a link. `main` requires its `license/cla` check.
+- Sign your commits with SSH or GPG. `main` accepts only commits that GitHub verifies, and all changes arrive through a pull request.
+- Report vulnerabilities privately through the [security policy](https://github.com/The-40-Thieves/.github/blob/main/SECURITY.md). Do not open a public issue.
+- Follow the [Code of Conduct](https://github.com/The-40-Thieves/.github/blob/main/CODE_OF_CONDUCT.md).
+
 ## Local setup
 
 Use a Rust toolchain compatible with the workspace's `rust-version` (see [Cargo.toml](Cargo.toml)), Node.js 22 as in CI, Docker and Gitleaks. Run the [quick start](README.md#quick-start) against a disposable local database. Keep the application and administrative roles separate so isolation tests use the same permissions as the server.

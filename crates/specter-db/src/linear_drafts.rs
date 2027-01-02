@@ -106,7 +106,7 @@ impl SpecterDb {
              WHERE work_orders.linear_draft #>> '{linear_issue,id}' = excluded.linear_draft #>> '{linear_issue,id}'
                AND work_orders.linear_draft IS DISTINCT FROM excluded.linear_draft
              RETURNING *")
-            .bind(ctx.org_id).bind(project_id).bind(&draft.code).bind(&draft.scope)
+            .bind(ctx.org_id).bind(project_id).bind(&draft.code).bind(&issue.title)
             .bind(json!(draft.acceptance_checks)).bind(if draft.blockers.is_empty() { "in_review" } else { "blocked" })
             .bind(&payload).bind(&ctx.actor_id).fetch_optional(&mut *tx).await;
         let receipt = match result {

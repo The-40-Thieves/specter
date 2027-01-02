@@ -349,7 +349,13 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
     }
 
     let (mut commit_sha, mut pr_url) = (None, None);
-    if status == "succeeded" && (req.auto_commit || req.auto_pr) {
+    let publish = status == "succeeded" && (req.auto_commit || req.auto_pr);
+    let preflight = wt_handle
+        .as_ref()
+        .filter(|_| publish)
+        .map(recovery::preflight)
+        .transpose();
+    if publish && preflight.is_ok() {
         let (sha, pr, _) = commit_and_optional_pr(
             cwd,
             &safe_story,
@@ -392,10 +398,15 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
     };
     if let Some(handle) = wt_handle {
         result.branch_name.clone_from(&handle.branch_name);
-        match recovery::save(&handle, &result) {
+        match preflight.and_then(|_| recovery::save(&handle, &result)) {
             Ok(path) => {
                 result.recovery_path = Some(path);
-                remove_isolated_worktree(&handle);
+                if remove_isolated_worktree(&handle).is_err() {
+                    result.status = "failed".into();
+                    tracing::error!("worktree cleanup failed after recovery");
+                    result.stderr_excerpt =
+                        "Worktree cleanup failed; recovery snapshot retained".into();
+                }
             }
             Err(_) => {
                 result.status = "failed".into();

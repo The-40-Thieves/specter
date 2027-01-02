@@ -13,6 +13,14 @@ fn body(now: DateTime<Utc>) -> Value {
     json!({"repository":{"full_name":"org/repo","id":4},"action":"submitted","review":{"id":9,"commit_id":SHA,"submitted_at":now,"state":"approved"},"pull_request":{"number":8,"head":{"sha":SHA},"base":{"ref":"main"}}})
 }
 #[test]
+fn reject_ambiguous_webhook_payloads() {
+    assert!(decode_event(br#"{"action":"opened","action":"submitted","repository":{}}"#).is_err());
+    assert!(decode_event(br#"{"repository":[],"action":"opened"}"#).is_err());
+    let fixture = serde_json::to_vec(&body(Utc::now())).unwrap();
+    assert!(decode_event(&fixture).is_ok());
+}
+
+#[test]
 fn signed_identity_head_and_time_are_mandatory() {
     let b = binding();
     let now = Utc::now();

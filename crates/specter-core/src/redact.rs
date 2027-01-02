@@ -40,7 +40,7 @@ fn rules() -> &'static [(&'static str, Regex)] {
                 r"(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}",
             ),
             ("anthropic_key", r"sk-ant-[A-Za-z0-9_-]{20,}"),
-            ("openai_key", r"sk-[A-Za-z0-9_-]{20,}"),
+            ("openai_key", r"\bsk-[A-Za-z0-9_-]{20,}"),
             ("google_api_key", r"AIza[0-9A-Za-z_-]{30,}"),
             ("xai_key", r"xai-[A-Za-z0-9_-]{20,}"),
             ("linear_key", r"lin_api_[A-Za-z0-9]{20,}"),
@@ -134,6 +134,12 @@ mod tests {
             assert!(veil.token_map.is_empty());
             assert!(veil.transformed.ends_with("before [MASKED_SECRET] after"));
         }
+    }
+
+    #[test]
+    fn ordinary_hyphenated_text_is_not_a_key() {
+        assert!(!has_potential_secret("task-orchestration-engine"));
+        check_secret(&format!("sk-{}", "x".repeat(22)), "openai_key");
     }
 
     #[test]

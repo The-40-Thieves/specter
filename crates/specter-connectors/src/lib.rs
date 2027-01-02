@@ -234,9 +234,9 @@ mod tests {
 
     #[test]
     fn github_empty_secret_is_not_authentication() {
-        let mac = HmacSha256::new_from_slice(&[]).unwrap();
-        let sig = hex::encode(mac.finalize().into_bytes());
-        assert!(!verify_hmac_sha256("", b"", &sig));
+        // Known SHA-256 MAC for empty key and empty message, not key material.
+        let sig = "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad";
+        assert!(!verify_hmac_sha256("", b"", sig));
     }
 
     #[test]

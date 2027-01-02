@@ -1,7 +1,7 @@
 //! One policy boundary for CLI, MCP, REST and authenticated automation.
 use serde_json::json;
 use specter_core::{Role, TenantContext, validate_workspace_dir};
-use specter_db::{NewAgentRun, SpecterDb};
+use specter_db::SpecterDb;
 use specter_llm::{CodingAgentRequest, CodingAgentResult, run_work_order_agent};
 use std::{env, path::Path};
 use uuid::Uuid;
@@ -93,13 +93,14 @@ impl Dispatch<'_> {
             &env::var("SPECTER_AGENT_VERIFY_JSON").map_err(|_| "verification required")?,
         )
         .map_err(|_| "invalid verifier argv")?;
-        let (order_id, revision, reviewed) = db
+        let approval = db
             .approved_dispatch(self.ctx.org_id, project, &req.story_code)
             .await
             .map_err(|_| {
                 tracing::warn!(?expected, "dispatch authorization failed");
                 "work order not approved or blocked"
             })?;
+        let (order_id, revision, ref reviewed) = approval;
         if expected.is_some_and(|id| id != order_id)
             || expected_revision.is_some_and(|r| r != revision)
         {
@@ -112,44 +113,72 @@ impl Dispatch<'_> {
             Path::new(&root),
             verify,
         )?;
-        let input = json!({"story_code":req.story_code,"isolated":true,"order_revision":revision,"reviewed_task":reviewed});
-        tracing::info!(%order_id, %runner, "starting isolated work order");
+        let run_id = db
+            .reserve_agent_run(
+                self.ctx,
+                project,
+                &req.story_code,
+                &approval,
+                &runner,
+                self.mode,
+            )
+            .await
+            .map_err(|_| {
+                tracing::error!(%order_id, "agent run reservation failed");
+                "could not reserve approved revision; worker not launched"
+            })?;
+        tracing::info!(%order_id, %run_id, %runner, "starting isolated work order");
+        // A transport timeout drops only the JoinHandle. Runtime shutdown or
+        // storage failure leaves the committed reservation visibly incomplete.
+        let db = db.clone();
+        let ctx = self.ctx.clone();
         let parent = tracing::Span::current();
-        let mut result =
-            tokio::task::spawn_blocking(move || parent.in_scope(|| run_work_order_agent(&req)))
-                .await
-                .map_err(|_| {
-                    tracing::error!(%order_id, "worker interrupted");
-                    "worker interrupted"
-                })?;
+        let worker =
+            tokio::task::spawn_blocking(move || parent.in_scope(|| run_work_order_agent(&req)));
+        tokio::spawn(finalize(db, ctx, run_id, worker))
+            .await
+            .map_err(|_| "run supervisor interrupted; inspect evidence before retrying")?
+    }
+}
+
+async fn finalize(
+    db: SpecterDb,
+    ctx: TenantContext,
+    run_id: Uuid,
+    worker: tokio::task::JoinHandle<CodingAgentResult>,
+) -> Result<CodingAgentResult, String> {
+    let result = worker.await.map(|mut result| {
         if result.status == "succeeded" && result.verification_passed != Some(true) {
             result.status = "unverified".into();
         }
         result.command_preview.clear();
         result.stdout_excerpt.clear();
         result.stderr_excerpt.clear();
-        db.record_agent_run(
-            self.ctx,
-            &NewAgentRun {
-                project_id: Some(project),
-                work_order_id: Some(order_id),
-                runner: &runner,
-                mode: self.mode,
-                status: &result.status,
-                branch_name: Some(&result.branch_name),
-                pr_url: None,
-                input_json: &input,
-                output_json: &json!(result),
-                duration_ms: i32::try_from(result.duration_ms).unwrap_or(i32::MAX),
-                error_text: None,
-            },
-        )
+        result
+    });
+    let (status, branch, elapsed, output) = match &result {
+        Ok(r) => {
+            // Store only the receipt directory identifier, not local paths,
+            // prompts, command arguments, or process output.
+            let recovery_id = r
+                .recovery_path
+                .as_deref()
+                .and_then(|p| Path::new(p).parent()?.file_name()?.to_str());
+            (
+                r.status.as_str(),
+                Some(r.branch_name.as_str()),
+                r.duration_ms,
+                json!({"status":r.status,"verification_passed":r.verification_passed,"recovery_id":recovery_id}),
+            )
+        }
+        Err(_) => ("interrupted", None, 0, json!({"status":"interrupted"})),
+    };
+    db.finish_agent_run(&ctx, run_id, status, branch, elapsed, &output)
         .await
         .map_err(|_| {
-            tracing::error!(%order_id, "agent run evidence write failed");
+            tracing::error!(%run_id, "agent run evidence write failed");
             "run finished but recording evidence failed; inspect recovery before retrying"
         })?;
-        tracing::info!(%order_id, status = %result.status, elapsed_ms = result.duration_ms, verified = ?result.verification_passed, "run recorded");
-        Ok(result)
-    }
+    tracing::info!(%run_id, %status, elapsed_ms = elapsed, "run recorded");
+    result.map_err(|_| "worker interrupted".into())
 }

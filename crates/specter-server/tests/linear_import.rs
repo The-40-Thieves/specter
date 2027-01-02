@@ -92,9 +92,29 @@ async fn mixed_batch() {
     batch_fixture("mixed_batch", true).await;
 }
 
+#[test]
+fn dispatch_deadline() {
+    blocked_dispatch("dispatch_deadline");
+}
+
+#[test]
+fn dispatch_shutdown() {
+    blocked_dispatch("dispatch_shutdown");
+}
+
+fn blocked_dispatch(test: &str) {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(batch_fixture(test, false));
+}
+
 async fn batch_fixture(test: &str, mixed: bool) {
     use specter_core::{Role, TenantContext};
-    use std::{env, fs, process::Command};
+    use std::{env, fs};
+    use tokio::process::Command;
     if env::var_os("SPECTER_BATCH_TEST_ORG").is_none() {
         let admin = SpecterDb::connect(&env::var("DATABASE_ADMIN_URL").unwrap(), 2)
             .await
@@ -132,9 +152,17 @@ async fn batch_fixture(test: &str, mixed: bool) {
             .env("SPECTER_AGENT_RUNNER", "codex")
             .env("SPECTER_AGENT_VERIFY_JSON", r#"["git","status"]"#)
             .status()
+            .await
             .unwrap();
         fs::remove_dir_all(root).unwrap();
         assert!(status.success());
+        if test == "dispatch_shutdown" {
+            // The child runtime and its pool are gone; read through a different connection.
+            let runs = db.list_agent_runs(&ctx, 10).await.unwrap();
+            assert_eq!(runs.len(), 1);
+            assert_eq!(runs[0].status, "incomplete");
+            assert_eq!(runs[0].output_json, json!({}));
+        }
         return;
     }
     let org = env::var("SPECTER_BATCH_TEST_ORG").unwrap().parse().unwrap();
@@ -178,6 +206,84 @@ async fn batch_fixture(test: &str, mixed: bool) {
     db.approve_work_order(&reviewer, first.id, first.revision)
         .await
         .unwrap();
+    if matches!(test, "dispatch_deadline" | "dispatch_shutdown") {
+        use tokio::time::{Duration, sleep, timeout};
+        // Occupy the sole blocking thread until the request future has been dropped.
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let blocker =
+            tokio::task::spawn_blocking(move || gate.recv_timeout(Duration::from_secs(10)));
+        let response = timeout(
+            Duration::from_secs(1),
+            post(
+                &app,
+                &format!("/api/v1/projects/{pid}/coding-agent/batch"),
+                Some(&token(&secret, org, "engineer")),
+                json!({"runner":"codex","execute":true}),
+            ),
+        )
+        .await;
+        assert!(response.is_err(), "{response:?}");
+        let pending = db.list_agent_runs(&ctx, 10).await.unwrap();
+        assert_eq!(pending.len(), 1, "missing durable reservation at deadline");
+        assert_eq!(pending[0].status, "incomplete");
+        assert_eq!(pending[0].work_order_id, Some(first.id));
+        assert_eq!(
+            pending[0].input_json["order_revision"],
+            json!(first.revision)
+        );
+        assert!(!pending[0].input_json.to_string().contains("Reviewed task"));
+        if test == "dispatch_shutdown" {
+            // No more polls of this current-thread runtime: drop it with a queued worker.
+            return;
+        }
+        let other = TenantContext {
+            org_id: Uuid::now_v7(),
+            ..ctx.clone()
+        };
+        let approval = db.approved_dispatch(org, pid, "WO-1").await.unwrap();
+        assert!(
+            db.reserve_agent_run(&other, pid, "WO-1", &approval, "codex", "batch")
+                .await
+                .is_err()
+        );
+        assert!(
+            db.finish_agent_run(&other, pending[0].id, "failed", None, 0, &json!({}))
+                .await
+                .is_err()
+        );
+        input.scope = "Replacement task".into();
+        db.import_linear(&ctx, pid, &input).await.unwrap();
+        assert!(
+            db.reserve_agent_run(&ctx, pid, "WO-1", &approval, "codex", "batch")
+                .await
+                .is_err()
+        );
+        release.send(()).unwrap();
+        blocker.await.unwrap().unwrap();
+        timeout(Duration::from_secs(5), async {
+            loop {
+                let runs = db.list_agent_runs(&ctx, 10).await.unwrap();
+                assert_eq!(runs.len(), 1);
+                assert_eq!(runs[0].id, pending[0].id);
+                assert_eq!(runs[0].input_json, pending[0].input_json);
+                if runs[0].status != "incomplete" {
+                    assert_eq!(runs[0].status, "failed");
+                    assert_eq!(runs[0].output_json["status"], "failed");
+                    assert!(runs[0].output_json.get("stderr_excerpt").is_none());
+                    break;
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("detached worker did not finalize");
+        assert!(
+            db.finish_agent_run(&ctx, pending[0].id, "failed", None, 0, &json!({}))
+                .await
+                .is_err()
+        );
+        return;
+    }
     if mixed {
         db.import_linear(&ctx, pid, &draft(2)).await.unwrap();
     }
@@ -199,8 +305,11 @@ async fn batch_fixture(test: &str, mixed: bool) {
         assert_eq!(runs[0].work_order_id, Some(first.id));
         assert_eq!(runs[0].input_json["order_revision"], json!(first.revision));
         assert_eq!(
-            runs[0].input_json["reviewed_task"],
-            json!({"scope":"Reviewed task","acceptance_checks":["Fixture passes"]})
+            runs[0].input_json["reviewed_task_sha256"],
+            specter_jcs::canonical_sha256_hex(
+                &json!({"scope":"Reviewed task","acceptance_checks":["Fixture passes"]})
+            )
+            .unwrap()
         );
         // Even a newly approved replacement cannot satisfy the original preflight.
         input.scope = "Replacement task".into();

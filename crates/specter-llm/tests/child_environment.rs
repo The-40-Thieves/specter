@@ -19,6 +19,7 @@ fn child_environment() {
             .args(["--exact", "child_environment", "--nocapture"])
             .envs(SERVER_ONLY.iter().map(|key| (key, "fixture")))
             .env("GIT_INDEX_FILE", "ambient-index")
+            .env("SPECTER_VERIFY_PG_PORT", "48123")
             .status()
             .unwrap();
         assert!(status.success());
@@ -49,6 +50,14 @@ fn child_environment() {
         "{}",
         output.stderr
     );
+    let cmd = vec![
+        exe.to_string_lossy().into_owned(),
+        "--exact".into(),
+        "verifier_probe".into(),
+        "--skip".into(),
+        "check-urls".into(),
+    ];
+    assert!(specter_llm::run_verify_in_worktree(&cwd, &cmd).unwrap().0);
     let acp = run_acp_session(&AcpRunConfig {
         command: exe.to_string_lossy().into_owned(),
         args: [
@@ -66,6 +75,76 @@ fn child_environment() {
     })
     .unwrap();
     assert!(acp.success, "{}", acp.stderr_excerpt);
+}
+
+#[test]
+fn verifier_probe() {
+    if std::env::args().any(|v| v == "check-urls") {
+        for (key, role) in [
+            ("DATABASE_URL", "specter_app"),
+            ("DATABASE_ADMIN_URL", "postgres"),
+        ] {
+            assert!(
+                std::env::var(key).unwrap() == format!("postgres://{role}@127.0.0.1:48123/specter")
+            );
+        }
+        assert!(std::env::var_os("SPECTER_UNLISTED_CANARY").is_none());
+    }
+}
+
+#[test]
+fn acp_deadline_includes_descendant_pipe_drain() {
+    check_acp_tree("spawn-holder");
+}
+
+#[test]
+fn acp_terminates_descendant_after_launcher_exits() {
+    check_acp_tree("exit-holder");
+}
+
+fn check_acp_tree(role: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let start = std::time::Instant::now();
+    let output = run_acp_session(&AcpRunConfig {
+        command: exe.to_string_lossy().into_owned(),
+        args: ["--exact", "pipe_holder", "--nocapture", "--skip", role]
+            .map(String::from)
+            .into(),
+        cwd: dir.path().to_owned(),
+        prompt: String::new(),
+        timeout: Duration::from_millis(500),
+    })
+    .unwrap();
+    assert!(output.timed_out && !output.success);
+    assert!(start.elapsed() < Duration::from_secs(4));
+    let addr = std::fs::read_to_string(dir.path().join("listener")).unwrap();
+    std::net::TcpListener::bind(addr).expect("ACP descendant still listening");
+}
+
+#[test]
+fn pipe_holder() {
+    let exit = std::env::args().any(|a| a == "exit-holder");
+    if exit || std::env::args().any(|a| a == "spawn-holder") {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "pipe_holder",
+                "--nocapture",
+                "--skip",
+                "hold-open",
+            ])
+            .spawn()
+            .unwrap();
+        if exit {
+            std::process::exit(0);
+        }
+        child.wait().unwrap();
+    } else if std::env::args().any(|a| a == "hold-open") {
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        std::fs::write("listener", socket.local_addr().unwrap().to_string()).unwrap();
+        std::thread::sleep(Duration::from_secs(6));
+    }
 }
 
 #[test]

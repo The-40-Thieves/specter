@@ -7,6 +7,12 @@ fn agent_fixture() {
         return;
     };
     assert!(Path::new(".git").is_file());
+    if case == "cleanup_failure" {
+        git(Path::new("."), &["worktree", "lock", "."]);
+    }
+    if case == "gitlink" {
+        fs::write("module/only-copy", "untracked").unwrap();
+    }
     if matches!(case.as_str(), "staged_deleted" | "staged_divergent") {
         fs::write("draft", "staged version\n").unwrap();
         git(Path::new("."), &["add", "draft"]);
@@ -15,6 +21,24 @@ fn agent_fixture() {
         } else {
             fs::write("draft", "working version\n").unwrap();
         }
+    }
+    if case == "bare_repository" {
+        git(Path::new("."), &["init", "--bare", "cache"]);
+        fs::write(".gitignore", "cache/\n").unwrap();
+    }
+    if case.starts_with("nested_") {
+        if case == "nested_ignored" {
+            fs::write(".gitignore", "vendor/\n").unwrap();
+        }
+        let nested = Path::new("vendor/project");
+        fs::create_dir_all(nested).unwrap();
+        git(nested, &["init"]);
+        git(nested, &["config", "user.name", "Fixture"]);
+        git(nested, &["config", "user.email", "fixture@example.invalid"]);
+        fs::write(nested.join("only-copy"), "original").unwrap();
+        git(nested, &["add", "only-copy"]);
+        git(nested, &["commit", "--no-gpg-sign", "-m", "nested"]);
+        fs::write(nested.join("only-copy"), "changed").unwrap();
     }
     fs::write("tracked", "updated\n").unwrap();
     fs::write("new file.bin", [0, 255, 7]).unwrap();
@@ -55,6 +79,28 @@ fn exercise(case: &str) {
         fs::write(root.join(".recovery-fixture"), case).unwrap();
         git(root, &["add", "tracked", ".recovery-fixture"]);
         git(root, &["commit", "-m", "base"]);
+        if case == "gitlink" {
+            let sha = git(root, &["rev-parse", "HEAD"]);
+            git(
+                root,
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "160000",
+                    &sha,
+                    "module",
+                ],
+            );
+            git(root, &["commit", "-m", "add gitlink"]);
+        }
+        let linked = root.join("linked");
+        let checkout = if case == "linked_checkout" {
+            git(root, &["worktree", "add", "--detach", "linked"]);
+            linked.as_path()
+        } else {
+            root
+        };
         let mut paths = vec![root.to_owned()];
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
         // The test harness rejects `pr create --fill`; never invoke a real publisher.
@@ -69,7 +115,7 @@ fn exercise(case: &str) {
                 .args(["--exact", case, "--nocapture"])
                 .env("SPECTER_ALLOWED_WORKSPACES", root)
                 .env("RECOVERY_TEST_CASE", case)
-                .current_dir(root)
+                .current_dir(checkout)
                 .status()
                 .unwrap()
                 .success()
@@ -96,7 +142,10 @@ fn exercise(case: &str) {
                 "private-verification-marker".into(),
             ]
         }),
-        auto_commit: matches!(case, "failed_verification" | "commit_failure"),
+        auto_commit: matches!(
+            case,
+            "failed_verification" | "commit_failure" | "nested_commit"
+        ),
         auto_pr: case == "pr_failure",
         acp_command: Some(format!(
             "{} --exact agent_fixture --nocapture",
@@ -106,7 +155,52 @@ fn exercise(case: &str) {
     if case == "storage_outage" {
         fs::write(".git/specter-recovery", "blocked").unwrap();
     }
+    if case == "cleanup_failure" {
+        git(root, &["worktree", "add", "--detach", "unrelated"]);
+        fs::remove_dir_all("unrelated").unwrap();
+    }
     let result = run_work_order_agent(&req);
+    if case == "bare_repository" {
+        assert_eq!(result.status, "failed");
+        assert!(result.recovery_path.is_none());
+        assert!(
+            Path::new(result.worktree_path.as_ref().unwrap())
+                .join("cache/HEAD")
+                .exists()
+        );
+        return;
+    }
+    if case == "cleanup_failure" {
+        assert_eq!(result.status, "failed");
+        assert!(result.stderr_excerpt.contains("cleanup failed"));
+        assert!(Path::new(result.recovery_path.as_ref().unwrap()).is_file());
+        assert!(Path::new(result.worktree_path.as_ref().unwrap()).is_dir());
+        assert!(Path::new(".git/worktrees/unrelated/HEAD").exists());
+        return;
+    }
+    if case == "gitlink" {
+        assert_eq!(result.status, "failed");
+        assert!(result.recovery_path.is_none());
+        let retained = Path::new(result.worktree_path.as_ref().unwrap());
+        assert_eq!(
+            fs::read_to_string(retained.join("module/only-copy")).unwrap(),
+            "untracked"
+        );
+        return;
+    }
+    if case.starts_with("nested_") {
+        assert_eq!(result.status, "failed", "{result:?}");
+        assert!(result.commit_sha.is_none());
+        assert!(result.recovery_path.is_none());
+        assert!(result.stderr_excerpt.contains("retained"));
+        let nested = Path::new(result.worktree_path.as_ref().unwrap()).join("vendor/project");
+        assert_eq!(git(&nested, &["show", "HEAD:only-copy"]), "original");
+        assert_eq!(
+            fs::read_to_string(nested.join("only-copy")).unwrap(),
+            "changed"
+        );
+        return;
+    }
     if matches!(case, "staged_deleted" | "staged_divergent") {
         assert_eq!(result.status, "failed", "{result:?}");
         assert!(result.recovery_path.is_none());
@@ -189,6 +283,41 @@ fn exercise(case: &str) {
     git(root, &["apply", patch.to_str().unwrap()]);
     assert_eq!(fs::read("new file.bin").unwrap(), [0, 255, 7]);
     assert_eq!(fs::read_to_string("tracked").unwrap().trim(), "updated");
+}
+
+#[test]
+fn linked_checkout() {
+    exercise("linked_checkout");
+}
+
+#[test]
+fn cleanup_failure() {
+    exercise("cleanup_failure");
+}
+
+#[test]
+fn gitlink() {
+    exercise("gitlink");
+}
+
+#[test]
+fn bare_repository() {
+    exercise("bare_repository");
+}
+
+#[test]
+fn nested_commit() {
+    exercise("nested_commit");
+}
+
+#[test]
+fn nested_repository() {
+    exercise("nested_repository");
+}
+
+#[test]
+fn nested_ignored() {
+    exercise("nested_ignored");
 }
 
 #[test]

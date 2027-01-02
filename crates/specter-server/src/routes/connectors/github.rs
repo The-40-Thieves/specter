@@ -226,6 +226,33 @@ async fn persist(dir: &Path, r: &Receipt, evidence: Option<Value>) -> Result<(),
         .map_err(|_| UNAVAILABLE)?
 }
 
+// Deserialize only the supported envelope, rejecting duplicate routing fields.
+#[derive(Deserialize, Serialize)]
+struct Webhook {
+    action: String,
+    repository: Repository,
+    number: Option<u64>,
+    after: Option<String>,
+    pull_request: Option<serde_json::Map<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review: Option<serde_json::Map<String, Value>>,
+    check_run: Option<serde_json::Map<String, Value>>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Repository {
+    id: u64,
+    full_name: String,
+}
+
+fn decode_event(body: &[u8]) -> Result<Value, StatusCode> {
+    if body.is_empty() || body.len() > 2 * 1024 * 1024 {
+        return Err(BAD);
+    }
+    let payload: Webhook = serde_json::from_slice(body).map_err(|_| BAD)?;
+    serde_json::to_value(payload).map_err(|_| BAD)
+}
+
 #[tracing::instrument(skip_all, err)]
 pub(super) async fn receive(
     state: &AppState,
@@ -256,7 +283,7 @@ pub(super) async fn receive(
         serde_json::from_str(&config("SPECTER_GITHUB_BINDING")?).map_err(|_| UNAVAILABLE)?;
     let token = config("GITHUB_TOKEN")?;
     let dir = PathBuf::from(config("SPECTER_GITHUB_EVIDENCE_DIR")?);
-    let data: Value = serde_json::from_slice(body).map_err(|_| BAD)?;
+    let data = decode_event(body)?;
     let (target, at) = event(&binding, header("x-github-event")?, &data, Utc::now())?;
     // GitHub cannot supply Specter credentials. Only the operator's fixed mapping
     // grants this authenticated webhook read access to one project.

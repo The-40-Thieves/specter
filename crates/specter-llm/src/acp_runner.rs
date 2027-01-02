@@ -75,6 +75,7 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     let arg_refs: Vec<&str> = cfg.args.iter().map(String::as_str).collect();
     let (prog, argv) = wrap_command_for_platform(&exe, &arg_refs, cfg!(windows));
 
+    let launched = std::time::SystemTime::now();
     let mut child = child_command(&prog)
         .args(&argv)
         .current_dir(&cfg.cwd)
@@ -88,12 +89,14 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     let stdout = child.stdout.take().ok_or("failed to open ACP stdout")?;
     let stderr = child.stderr.take();
 
-    let err_handle = thread::spawn(move || {
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut s) = stderr {
-            let _ = s.read_to_end(&mut buf);
+            let _ = (&mut s).take(2400).read_to_end(&mut buf);
+            let _ = std::io::copy(&mut s, &mut std::io::sink());
         }
-        String::from_utf8_lossy(&buf).into_owned()
+        let _ = err_tx.send(String::from_utf8_lossy(&buf).into_owned());
     });
 
     let (tx, rx) = mpsc::channel::<String>();
@@ -107,11 +110,18 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     });
 
     let frames = build_acp_request_frames(&cfg.cwd.to_string_lossy(), &cfg.prompt);
-    let send_frame = |w: &mut std::process::ChildStdin, val: &Value| -> Result<(), String> {
-        let line = format!("{val}\n");
-        w.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-        w.flush().map_err(|e| e.to_string())
-    };
+    // A stalled adapter may leave stdin full. Keep writes off the deadline thread.
+    let (writer, outbound) = mpsc::channel::<Value>();
+    thread::spawn(move || {
+        for frame in outbound {
+            if writeln!(stdin, "{frame}")
+                .and_then(|()| stdin.flush())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
 
     let start = Instant::now();
     let mut events_count = 0usize;
@@ -120,7 +130,7 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
     let mut timed_out = false;
     let mut phase = 0u8;
 
-    send_frame(&mut stdin, &frames[0])?;
+    let _ = writer.send(frames[0].clone());
 
     while start.elapsed() < cfg.timeout {
         let rem = cfg
@@ -139,7 +149,7 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
                 let id = msg.get("id").and_then(Value::as_u64);
                 if id == Some(1) && phase == 0 {
                     phase = 1;
-                    if send_frame(&mut stdin, &frames[1]).is_err() {
+                    if writer.send(frames[1].clone()).is_err() {
                         break;
                     }
                 } else if id == Some(2) && phase == 1 {
@@ -152,14 +162,14 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
                     if let Some(p) = prompt_req.get_mut("params").and_then(Value::as_object_mut) {
                         p.insert("sessionId".into(), json!(sid));
                     }
-                    if send_frame(&mut stdin, &prompt_req).is_err() {
+                    if writer.send(prompt_req).is_err() {
                         break;
                     }
                 } else if id == Some(3) {
                     stop_reason = msg
                         .pointer("/result/stopReason")
                         .and_then(Value::as_str)
-                        .unwrap_or("end_turn")
+                        .unwrap_or("error")
                         .to_string();
                     break;
                 }
@@ -174,16 +184,16 @@ pub fn run_acp_session(cfg: &AcpRunConfig) -> Result<AcpRunOutput, String> {
         stop_reason = "timeout".into();
     }
 
-    drop(stdin);
-    let _ = child.kill();
+    drop(writer);
+    specter_core::exec::terminate_child_tree(&mut child, launched);
     let _ = child.wait();
-    let stderr_excerpt = err_handle
-        .join()
+    let stderr_excerpt = err_rx
+        .recv_timeout(Duration::from_millis(250))
         .unwrap_or_default()
         .chars()
         .take(600)
         .collect();
-    let success = !timed_out && !stop_reason.is_empty() && stop_reason != "error";
+    let success = !timed_out && stop_reason == "end_turn";
 
     Ok(AcpRunOutput {
         success,

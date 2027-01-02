@@ -66,6 +66,15 @@ async fn linear_revision_is_reviewed_once_and_only_trusted_scope_is_dispatched()
     let replay = db.import_linear(&author, pid, &input).await.unwrap();
     assert_eq!(replay.revision, draft.revision);
     assert_eq!(replay.id, draft.id);
+    for state in ["in_progress", "in_review", "open"] {
+        db.update_work_order_status(&author, draft.id, state, None, None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            db.approved_dispatch(org, pid, &input.code).await.is_ok(),
+            state == "open"
+        );
+    }
     let (id, revision, task) = db.approved_dispatch(org, pid, &input.code).await.unwrap();
     assert_eq!((id, revision), (draft.id, draft.revision));
     assert_eq!(

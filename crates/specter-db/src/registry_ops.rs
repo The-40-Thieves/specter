@@ -145,6 +145,71 @@ impl SpecterDb {
         Ok(map_agent_run(&row))
     }
 
+    /// Commit a durable, non-success record before handing work to a worker.
+    /// Lock and recheck the approved snapshot so a concurrent edit cannot slip
+    /// between dispatch preflight and the reservation.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn reserve_agent_run(
+        &self,
+        ctx: &TenantContext,
+        project: Uuid,
+        code: &str,
+        approval: &(Uuid, Uuid, Value),
+        runner: &str,
+        mode: &str,
+    ) -> Result<Uuid, DbError> {
+        let (order, revision, task) = approval;
+        let digest = specter_jcs::canonical_sha256_hex(task)
+            .map_err(|_| DbError::Conflict("invalid reviewed task".into()))?;
+        let input = json!({"story_code":code,"isolated":true,"order_revision":revision,
+                           "reviewed_task_sha256":digest});
+        let mut tx = self.begin_tenant_tx(ctx).await?;
+        let id = sqlx::query_scalar(
+            "INSERT INTO agent_runs (org_id, project_id, work_order_id, runner, mode, status, input_json)
+             SELECT w.org_id, w.project_id, w.id, $7, $8, 'incomplete', $9
+             FROM work_orders w JOIN projects p ON p.id=w.project_id AND p.org_id=w.org_id
+             WHERE w.org_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.code=$4
+               AND w.revision=$5 AND w.approved_revision=w.revision AND w.status='open'
+               AND w.approved_by=w.linear_draft->>'required_reviewer' AND w.imported_by<>w.approved_by
+               AND w.linear_draft->'blockers'='[]'::jsonb
+               AND jsonb_build_object('scope',w.linear_draft->'scope','acceptance_checks',w.linear_draft->'acceptance_checks')=$6
+             FOR SHARE OF w RETURNING id",
+        )
+        .bind(ctx.org_id).bind(project).bind(order).bind(code).bind(revision)
+        .bind(task).bind(runner).bind(mode).bind(input)
+        .fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    /// Finalize once, without reading the potentially superseded work order.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn finish_agent_run(
+        &self,
+        ctx: &TenantContext,
+        id: Uuid,
+        status: &str,
+        branch: Option<&str>,
+        duration_ms: u64,
+        output: &Value,
+    ) -> Result<(), DbError> {
+        let mut tx = self.begin_tenant_tx(ctx).await?;
+        sqlx::query(
+            "UPDATE agent_runs SET status=$3, branch_name=$4, duration_ms=$5, output_json=$6
+             WHERE org_id=$1 AND id=$2 AND status='incomplete' AND $3<>'incomplete' RETURNING id",
+        )
+        .bind(ctx.org_id)
+        .bind(id)
+        .bind(status)
+        .bind(branch)
+        .bind(i32::try_from(duration_ms).unwrap_or(i32::MAX))
+        .bind(output)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Read the latest run records across the tenant, capped at 200 rows.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn list_agent_runs(

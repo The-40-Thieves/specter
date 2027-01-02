@@ -16,6 +16,77 @@ fn git_path(path: &Path) -> io::Result<&str> {
     Ok(s.strip_prefix(r"\\?\").unwrap_or(s))
 }
 
+// Git ignores nested metadata (and sometimes its entire parent). Inspect the
+// filesystem without following links, even below ignored build directories.
+fn check_workspace(root: &Path) -> io::Result<()> {
+    if !root.join(".git").symlink_metadata()?.is_file() {
+        return Err(io::Error::other("expected a linked worktree"));
+    }
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name.eq_ignore_ascii_case("HEAD")
+                && dir.join("objects").try_exists()?
+                && dir.join("refs").try_exists()?
+            {
+                return Err(io::Error::other("bare repository"));
+            }
+            if name.eq_ignore_ascii_case(".git") {
+                if dir != root {
+                    return Err(io::Error::other("nested repository"));
+                }
+            } else if entry.file_type()?.is_dir() {
+                pending.push(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+const LIST_INDEX: &[&str] = &["ls-files", "--stage", "-z"];
+
+// A gitlink's object ID replays even when its repository and working
+// files are absent. Check unchanged links as well as newly staged ones.
+fn reject_gitlinks(entries: &str) -> io::Result<()> {
+    if entries
+        .split_terminator('\0')
+        .any(|e| e.starts_with("160000 "))
+    {
+        return Err(io::Error::other("unsupported gitlink"));
+    }
+    Ok(())
+}
+
+fn snapshot_git(
+    handle: &WorktreeHandle,
+    args: &[&str],
+    vars: &[(&str, &str)],
+) -> io::Result<String> {
+    let exe = find_cli("git").ok_or_else(|| io::Error::other("git unavailable"))?;
+    let out = run_command_with_timeout(
+        &exe,
+        args,
+        &handle.worktree_path,
+        vars,
+        Duration::from_secs(30),
+    )?;
+    if !out.success || out.timed_out || out.stdout.contains('\u{fffd}') {
+        return Err(io::Error::other("git snapshot failed"));
+    }
+    Ok(out.stdout)
+}
+
+pub(super) fn preflight(handle: &WorktreeHandle) -> io::Result<()> {
+    check_workspace(&handle.worktree_path)?;
+    reject_gitlinks(&snapshot_git(handle, LIST_INDEX, &[])?)?;
+    for revision in ["HEAD", handle.base_sha.as_str()] {
+        reject_gitlinks(&snapshot_git(handle, &["ls-tree", "-rz", revision], &[])?)?;
+    }
+    Ok(())
+}
+
 fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     fs::File::open(path)?.sync_all()?;
@@ -26,8 +97,8 @@ fn sync_dir(path: &Path) -> io::Result<()> {
 
 #[tracing::instrument(level = "debug", skip_all, fields(base = %handle.base_sha))]
 pub(super) fn save(handle: &WorktreeHandle, result: &CodingAgentResult) -> io::Result<String> {
-    let exe = find_cli("git").ok_or_else(|| io::Error::other("git unavailable"))?;
-    let metadata = handle.repo_root.join(".git");
+    preflight(handle)?;
+    let metadata = handle.metadata_dir.clone();
     if metadata.canonicalize()? != metadata {
         return Err(io::Error::other("redirected git directory"));
     }
@@ -51,23 +122,12 @@ pub(super) fn save(handle: &WorktreeHandle, result: &CodingAgentResult) -> io::R
     builder.create(&dir)?;
     let index = dir.join("index");
     let env = [("GIT_INDEX_FILE", git_path(&index)?)];
-    let run_git = |args: &[&str], vars: &[(&str, &str)]| -> io::Result<String> {
-        let out = run_command_with_timeout(
-            &exe,
-            args,
-            &handle.worktree_path,
-            vars,
-            Duration::from_secs(30),
-        )?;
-        if !out.success || out.stdout.contains('\u{fffd}') {
-            return Err(io::Error::other("git snapshot failed"));
-        }
-        Ok(out.stdout)
-    };
+    let run_git = |args: &[&str], vars: &[(&str, &str)]| snapshot_git(handle, args, vars);
     let git = |args: &[&str]| run_git(args, &env);
     let base = &handle.base_sha;
     git(&["read-tree", "HEAD"])?;
     git(&["add", "-A"])?;
+    reject_gitlinks(&git(LIST_INDEX)?)?;
     let tree = git(&["write-tree"])?;
     // A single patch cannot represent both versions of a partially staged path.
     // Compare the real index to both HEAD and the exact tree we would replay.

@@ -110,7 +110,8 @@ impl SpecterDb {
                commit_sha = COALESCE($5, commit_sha), \
                updated_at = now() \
              WHERE id = $1 AND (linear_draft IS NULL OR \
-                (approved_revision = revision AND status <> 'blocked' AND $2 <> 'open')) RETURNING *",
+                (approved_revision = revision AND status <> 'blocked' AND \
+                 ($2 <> 'open' OR status IN ('in_progress','in_review')))) RETURNING *",
         )
         .bind(work_order_id)
         .bind(status)

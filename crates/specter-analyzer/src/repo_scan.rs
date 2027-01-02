@@ -186,6 +186,7 @@ fn scan_file(rel: &str, path: &Path, lang: SourceLang) -> Option<FileScanResult>
             obs_hits += 1;
         }
         if trimmed.starts_with("pub fn ")
+            || trimmed.starts_with("pub async fn ")
             || trimmed.starts_with("export ")
             || trimmed.starts_with("def ")
             || trimmed.starts_with("func ")
@@ -311,6 +312,23 @@ fn walk_ast(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_async_handlers_count_like_sync_functions() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("api.rs");
+        std::fs::write(&file, "pub fn run() {}\n").unwrap();
+        let baseline = scan_repository(dir.path()).unwrap().dimensions.api_surface;
+        std::fs::write(
+            &file,
+            "pub async fn run() {}\nasync fn private() {}\npub(crate) async fn internal() {}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            scan_repository(dir.path()).unwrap().dimensions.api_surface,
+            baseline
+        );
+    }
 
     #[test]
     fn scans_temp_multi_lang_repo() {

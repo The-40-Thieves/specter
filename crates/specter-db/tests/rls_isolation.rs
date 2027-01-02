@@ -9,12 +9,8 @@ use uuid::Uuid;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn enforces_cross_tenant_rls_and_append_only_audit_ledger() {
-    let admin_url = std::env::var("DATABASE_ADMIN_URL").unwrap_or_else(|_| {
-        "postgres://specter_admin:specter_dev_admin_pw@127.0.0.1:5439/specter".into()
-    });
-    let app_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://specter_app:specter_dev_app_pw@127.0.0.1:5439/specter".into()
-    });
+    let admin_url = std::env::var("DATABASE_ADMIN_URL").expect("set DATABASE_ADMIN_URL");
+    let app_url = std::env::var("DATABASE_URL").expect("set DATABASE_URL");
 
     let admin_db = SpecterDb::connect(&admin_url, 2).await.expect(
         "admin Postgres connect failed — ensure Docker Compose specter-postgres is running on 5439",

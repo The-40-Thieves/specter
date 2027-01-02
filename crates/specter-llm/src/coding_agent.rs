@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 180;
 
+#[path = "recovery.rs"]
+mod recovery;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodingAgentRequest {
     pub runner: String, // claude | codex | grok | hermes | gemini | acp | opencode-acp | gemini-acp | acp:<bin> | mock
@@ -51,6 +54,9 @@ pub struct CodingAgentResult {
     pub duration_ms: u64,
     #[serde(default)]
     pub worktree_path: Option<String>,
+    /// Absolute path to the verified local recovery manifest, when available.
+    #[serde(default)]
+    pub recovery_path: Option<String>,
     #[serde(default)]
     pub commit_sha: Option<String>,
     #[serde(default)]
@@ -191,7 +197,7 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
 
     let shielded = veil_process(&req.prompt, VeilMode::Reversible);
     let governed_prompt = format!(
-        "Work Order: {safe_story}\nBranch: {branch_name}\nCommit tag: [{safe_story}]\nFollow repository security and modularity standards (<600 LOC/file, no hardcoded secrets).\n\nTask:\n{}",
+        "Work Order: {safe_story}\nStay on the current branch. Do not commit, push or publish.\nFollow repository security and modularity standards (<600 LOC/file, no hardcoded secrets).\n\nTask:\n{}",
         shielded.transformed
     );
 
@@ -227,6 +233,7 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
             stderr_excerpt: String::new(),
             duration_ms: start.elapsed().as_millis() as u64,
             worktree_path: None,
+            recovery_path: None,
             commit_sha: None,
             pr_url: None,
             verification_passed: None,
@@ -250,6 +257,7 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
                     stderr_excerpt: e,
                     duration_ms: start.elapsed().as_millis() as u64,
                     worktree_path: None,
+                    recovery_path: None,
                     commit_sha: None,
                     pr_url: None,
                     verification_passed: None,
@@ -324,24 +332,31 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
         && !vcmd.is_empty()
     {
         match run_verify_in_worktree(cwd, vcmd) {
-            Ok((ok, note)) => {
+            Ok((ok, _)) => {
                 verification_passed = Some(ok);
                 if !ok {
+                    tracing::warn!("worktree verification failed");
                     status = "failed".into();
-                    stderr_excerpt = format!("verification failed: {note}");
+                    stderr_excerpt = "verification failed".into();
                 }
             }
-            Err(e) => {
+            Err(_) => {
                 verification_passed = Some(false);
                 status = "failed".into();
-                stderr_excerpt = e;
+                stderr_excerpt = "verification failed to run".into();
             }
         }
     }
 
     let (mut commit_sha, mut pr_url) = (None, None);
-    if status == "succeeded" && (req.auto_commit || req.auto_pr) {
-        let (sha, pr, note) = commit_and_optional_pr(
+    let publish = status == "succeeded" && (req.auto_commit || req.auto_pr);
+    let preflight = wt_handle
+        .as_ref()
+        .filter(|_| publish)
+        .map(recovery::preflight)
+        .transpose();
+    if publish && preflight.is_ok() {
+        let (sha, pr, _) = commit_and_optional_pr(
             cwd,
             &safe_story,
             req.prompt.lines().next().unwrap_or("Update"),
@@ -349,16 +364,18 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
         );
         commit_sha = sha;
         pr_url = pr;
-        if !note.is_empty() && stderr_excerpt.is_empty() {
-            stderr_excerpt = note;
+        if commit_sha.is_none() || (req.auto_pr && pr_url.is_none()) {
+            status = "failed".into();
+            stderr_excerpt = if commit_sha.is_none() {
+                "commit failed"
+            } else {
+                "PR publication failed"
+            }
+            .into();
         }
     }
 
-    if let Some(ref handle) = wt_handle {
-        remove_isolated_worktree(handle);
-    }
-
-    CodingAgentResult {
+    let mut result = CodingAgentResult {
         runner: if is_acp {
             format!("acp:{bin}")
         } else {
@@ -373,11 +390,33 @@ pub fn run_work_order_agent(req: &CodingAgentRequest) -> CodingAgentResult {
         stderr_excerpt,
         duration_ms: start.elapsed().as_millis() as u64,
         worktree_path: wt_path_str,
+        recovery_path: None,
         commit_sha,
         pr_url,
         verification_passed,
         acp_events_count,
+    };
+    if let Some(handle) = wt_handle {
+        result.branch_name.clone_from(&handle.branch_name);
+        match preflight.and_then(|_| recovery::save(&handle, &result)) {
+            Ok(path) => {
+                result.recovery_path = Some(path);
+                if remove_isolated_worktree(&handle).is_err() {
+                    result.status = "failed".into();
+                    tracing::error!("worktree cleanup failed after recovery");
+                    result.stderr_excerpt =
+                        "Worktree cleanup failed; recovery snapshot retained".into();
+                }
+            }
+            Err(_) => {
+                result.status = "failed".into();
+                tracing::error!("recovery failed; isolated workspace retained");
+                result.stderr_excerpt = "Recovery failed; worktree retained".into();
+            }
+        }
     }
+    result.duration_ms = start.elapsed().as_millis() as u64;
+    result
 }
 
 #[cfg(test)]

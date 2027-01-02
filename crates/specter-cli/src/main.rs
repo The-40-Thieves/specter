@@ -551,7 +551,8 @@ async fn main() -> Result<()> {
                 auto_commit,
                 auto_pr,
                 acp_command.as_deref(),
-            )?;
+            )
+            .await?;
         }
         Commands::Integrate {
             action: IntegrateAction::Status,

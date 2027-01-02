@@ -3,11 +3,12 @@
 //! Uses explicit argv lists (never shell string interpolation), wraps Windows
 //! `.cmd`/`.bat` shims via `cmd.exe /C` and `.ps1` scripts via `powershell.exe`,
 //! drains stdout/stderr on background threads to avoid pipe buffer deadlocks,
-//! and enforces a hard timeout with `child.kill()`.
+//! and bounds execution and pipe draining with process-tree cleanup.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -172,6 +173,141 @@ pub fn wrap_command_for_platform(
     }
 }
 
+/// Start with only tool lookup, profile, temporary directory and OS paths.
+/// Callers may add explicit overrides (e.g. a private Git recovery index).
+#[must_use]
+pub fn child_command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0000_0200); // CREATE_NEW_PROCESS_GROUP
+    cmd.env_clear();
+    for key in [
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    cmd
+}
+
+/// Best-effort termination of a tree started by `child_command`. The caller
+/// retains ownership and must reap the child. Never pass caller-supplied PIDs.
+pub fn terminate_child_tree(child: &mut Child, _launched: std::time::SystemTime) {
+    #[cfg(windows)]
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        terminate_orphans(child, _launched);
+        return;
+    }
+    #[cfg(unix)]
+    {
+        let mut kill = child_command("/bin/kill");
+        kill.arg("-9");
+        // procps needs the separator; BSD kill accepts a negative PGID directly.
+        #[cfg(target_os = "linux")]
+        kill.arg("--");
+        run_cleanup(
+            kill.arg(format!("-{}", child.id())),
+            Duration::from_millis(500),
+        );
+    }
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SYSTEMROOT") {
+        let taskkill = PathBuf::from(root).join("System32/taskkill.exe");
+        run_cleanup(
+            child_command(&taskkill.to_string_lossy())
+                .args(["/F", "/T", "/PID"])
+                .arg(child.id().to_string()),
+            Duration::from_millis(1000),
+        );
+    }
+    let _ = child.kill();
+}
+
+// taskkill /T cannot target an exited root. Its Child handle still pins the
+// Windows PID; exclude older processes whose parent previously used that PID.
+#[cfg(windows)]
+fn terminate_orphans(child: &Child, launched: std::time::SystemTime) {
+    let Some(root) = std::env::var_os("SYSTEMROOT") else {
+        return;
+    };
+    let Ok(since) = launched.duration_since(std::time::UNIX_EPOCH) else {
+        return;
+    };
+    let powershell = PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    // Fixed script only; neither the program nor any user argv is evaluated.
+    const SCRIPT: &str = r#"
+        $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$env:SPECTER_START_MS).UtcDateTime
+        $filter = 'ParentProcessId=' + [uint32]$env:SPECTER_PARENT_PID
+        foreach ($p in (Get-CimInstance Win32_Process -Filter $filter)) {
+            if ($p.CreationDate.ToUniversalTime() -ge $since) {
+                & ($env:SystemRoot + '\System32\taskkill.exe') /F /T /PID $p.ProcessId
+            }
+        }
+    "#;
+    run_cleanup(
+        child_command(&powershell.to_string_lossy())
+            .env("SPECTER_START_MS", since.as_millis().to_string())
+            .env("SPECTER_PARENT_PID", child.id().to_string())
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]),
+        Duration::from_millis(1850),
+    );
+}
+
+#[cfg(any(unix, windows))]
+fn run_cleanup(command: &mut Command, budget: Duration) {
+    let Ok(mut helper) = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    let start = Instant::now();
+    while start.elapsed() < budget {
+        if let Ok(Some(_)) = helper.try_wait() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let _ = helper.kill();
+    thread::spawn(move || helper.wait());
+}
+
+// A bounded channel lets us keep partial output and abandon a blocked reader
+// without allowing it to accumulate data after the receiver is gone.
+fn drain(mut pipe: impl Read + Send + 'static, tx: SyncSender<(usize, Vec<u8>)>, stream: usize) {
+    thread::spawn(move || {
+        let mut buffer = [0; 8192];
+        loop {
+            match pipe.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send((stream, buffer[..n].to_vec())).is_err() {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+    });
+}
+
 /// Run an external executable with explicit argv, env overrides, and a hard timeout.
 pub fn run_command_with_timeout(
     exe: &Path,
@@ -181,7 +317,7 @@ pub fn run_command_with_timeout(
     timeout: Duration,
 ) -> std::io::Result<ExecOutput> {
     let (program, argv) = wrap_command_for_platform(exe, args, cfg!(windows));
-    let mut cmd = Command::new(&program);
+    let mut cmd = child_command(&program);
     cmd.args(&argv)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -191,41 +327,51 @@ pub fn run_command_with_timeout(
         cmd.env(k, v);
     }
 
+    let launched = std::time::SystemTime::now();
     let mut child = cmd.spawn()?;
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-
-    let out_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut p) = stdout_pipe {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut p) = stderr_pipe {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
-
-    let start = Instant::now();
+    let (tx, rx) = sync_channel(16);
+    drain(child.stdout.take().expect("piped stdout"), tx.clone(), 0);
+    drain(child.stderr.take().expect("piped stderr"), tx, 1);
+    let mut output = [Vec::new(), Vec::new()];
+    let mut pipes_open = true;
+    let mut start = Instant::now();
+    let mut budget = timeout;
     let mut timed_out = false;
-    let status = loop {
-        match child.try_wait()? {
-            Some(s) => break Some(s),
-            None if start.elapsed() >= timeout => {
-                timed_out = true;
-                let _ = child.kill();
-                break child.wait().ok();
-            }
-            None => thread::sleep(Duration::from_millis(25)),
+    let mut status = None;
+    loop {
+        // On Unix keep the PID reserved until EOF or group termination.
+        if status.is_none() && (!pipes_open || timed_out || cfg!(windows)) {
+            status = child.try_wait()?;
         }
-    };
-
-    let stdout_bytes = out_handle.join().unwrap_or_default();
-    let stderr_bytes = err_handle.join().unwrap_or_default();
+        if status.is_some() && !pipes_open {
+            break;
+        }
+        let remaining = budget.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            if timed_out {
+                if status.is_none() {
+                    thread::spawn(move || child.wait());
+                }
+                break;
+            }
+            timed_out = true;
+            terminate_child_tree(&mut child, launched);
+            start = Instant::now();
+            budget = Duration::from_millis(150);
+            continue;
+        }
+        let tick = remaining.min(Duration::from_millis(10));
+        if pipes_open {
+            match rx.recv_timeout(tick) {
+                Ok((stream, bytes)) => output[stream].extend(bytes),
+                Err(RecvTimeoutError::Disconnected) => pipes_open = false,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        } else {
+            thread::sleep(tick);
+        }
+    }
+    let [stdout_bytes, stderr_bytes] = output;
     let exit_code = status.and_then(|s| s.code()).unwrap_or(-1);
     let success = !timed_out && status.map(|s| s.success()).unwrap_or(false);
 
@@ -237,6 +383,9 @@ pub fn run_command_with_timeout(
         stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
     })
 }
+
+#[cfg(test)]
+mod timeout_tests;
 
 #[cfg(test)]
 mod tests {

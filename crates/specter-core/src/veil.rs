@@ -87,21 +87,6 @@ pub struct VeilResult {
     pub token_map: BTreeMap<String, String>,
 }
 
-static SECRET_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    vec![
-        Regex::new(r"AKIA[0-9A-Z]{16}").expect("valid regex"),
-        Regex::new(r"gh[pousr]_[A-Za-z0-9_]{20,}").expect("valid regex"),
-        Regex::new(r"github_pat_[A-Za-z0-9_]{20,}").expect("valid regex"),
-        Regex::new(r"sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}").expect("valid regex"),
-        Regex::new(r"AIza[0-9A-Za-z_-]{30,}").expect("valid regex"),
-        Regex::new(r"xai-[A-Za-z0-9_-]{20,}").expect("valid regex"),
-        Regex::new(r"lin_api_[A-Za-z0-9]{20,}").expect("valid regex"),
-        Regex::new(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
-            .expect("valid regex"),
-        Regex::new(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----").expect("valid regex"),
-    ]
-});
-
 static EMAIL_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b").expect("email"));
 static SSN_RE: LazyLock<Regex> =
@@ -147,18 +132,9 @@ fn replace_with_tokens(
 #[must_use]
 pub fn veil_process(input: &str, mode: VeilMode) -> VeilResult {
     let input_sha256 = sha256_hex_bytes(input.as_bytes());
-    let mut secret_count = 0usize;
-    let mut masked = input.to_string();
-    for re in SECRET_PATTERNS.iter() {
-        let mut hit = 0usize;
-        masked = re
-            .replace_all(&masked, |_c: &regex::Captures<'_>| {
-                hit += 1;
-                "[MASKED_SECRET]"
-            })
-            .into_owned();
-        secret_count += hit;
-    }
+    let secrets = crate::redact::redact_with(input, |_| "[MASKED_SECRET]".into());
+    let secret_count = secrets.match_count;
+    let masked = secrets.redacted;
 
     let reversible = secret_count == 0 && mode == VeilMode::Reversible;
     let mut token_map = BTreeMap::new();

@@ -156,6 +156,10 @@ pub(crate) fn api_router(state: AppState) -> Router {
             get(workflow_routes::list_work_orders).post(workflow_routes::create_work_order),
         )
         .route(
+            "/api/v1/work-orders/{id}/approve",
+            post(workflow_routes::approve_work_order),
+        )
+        .route(
             "/api/v1/work-orders/{id}/status",
             post(workflow_routes::update_work_order_status),
         )
@@ -186,6 +190,10 @@ pub(crate) fn api_router(state: AppState) -> Router {
         .route(
             "/api/v1/artifacts/{id}/review-board",
             post(workbench_routes::run_artifact_review_board),
+        )
+        .route(
+            "/api/v1/projects/{id}/automation/run",
+            post(workbench_routes::run_coding_agent_endpoint),
         )
         .route(
             "/api/v1/projects/{id}/coding-agent/run",

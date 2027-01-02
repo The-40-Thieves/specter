@@ -8,6 +8,7 @@
 //! `specter://` project resources, and workflow prompts.
 
 mod caller;
+pub mod dispatch;
 mod handler;
 pub mod params;
 pub mod params_enterprise;
@@ -467,15 +468,13 @@ impl SpecterMcpServer {
             let created = self
                 .tasks
                 .spawn_tool_task("specter_run_coding_agent", async move {
-                    let text = srv.handle_run_coding_agent(p).await;
-                    Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+                    srv.handle_run_coding_agent(p).await
                 });
             return Ok(CallToolResponse::Task(created));
         }
-        let text = self.handle_run_coding_agent(p).await;
-        Ok(CallToolResponse::Complete(CallToolResult::success(vec![
-            ContentBlock::text(text),
-        ])))
+        Ok(CallToolResponse::Complete(
+            self.handle_run_coding_agent(p).await?,
+        ))
     }
 
     #[tool(

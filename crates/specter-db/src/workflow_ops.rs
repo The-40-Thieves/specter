@@ -52,6 +52,7 @@ impl SpecterDb {
                title = EXCLUDED.title, description = EXCLUDED.description, priority = EXCLUDED.priority, \
                depends_on = EXCLUDED.depends_on, execution_layer = EXCLUDED.execution_layer, \
                acceptance_criteria = EXCLUDED.acceptance_criteria, updated_at = now() \
+             WHERE work_orders.linear_draft IS NULL \
              RETURNING *",
         )
         .bind(ctx.org_id)
@@ -65,8 +66,9 @@ impl SpecterDb {
         .bind(input.depends_on)
         .bind(input.execution_layer)
         .bind(input.acceptance_criteria)
-        .fetch_one(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| DbError::Conflict("use Linear import to revise this order".into()))?;
         tx.commit().await?;
         Ok(map_work_order(&row))
     }
@@ -107,7 +109,9 @@ impl SpecterDb {
                pr_url = COALESCE($4, pr_url), \
                commit_sha = COALESCE($5, commit_sha), \
                updated_at = now() \
-             WHERE id = $1 RETURNING *",
+             WHERE id = $1 AND (linear_draft IS NULL OR \
+                (approved_revision = revision AND status <> 'blocked' AND \
+                 ($2 <> 'open' OR status IN ('in_progress','in_review')))) RETURNING *",
         )
         .bind(work_order_id)
         .bind(status)

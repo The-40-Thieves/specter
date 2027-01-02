@@ -19,8 +19,8 @@ use specter_analyzer::{
     run_local_security_scanners, scan_repository,
 };
 use specter_core::validate_workspace_dir;
-use specter_db::NewAgentRun;
-use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
+use specter_llm::{CodingAgentRequest, run_review_board};
+use specter_mcp::dispatch::Dispatch;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -54,6 +54,7 @@ pub(crate) struct CodingAgentReqBody {
 #[tracing::instrument(level = "trace", skip_all)]
 pub(crate) async fn run_coding_agent_endpoint(
     headers: HeaderMap,
+    route: axum::extract::MatchedPath,
     State(state): State<AppState>,
     Path(project_id): Path<Uuid>,
     Json(req): Json<CodingAgentReqBody>,
@@ -73,41 +74,26 @@ pub(crate) async fn run_coding_agent_endpoint(
         prompt: req.prompt.clone(),
         repo_path: valid_repo.display().to_string(),
         dry_run,
-        use_worktree: false,
+        use_worktree: true,
         verify_cmd: None,
         auto_commit: false,
         auto_pr: false,
         acp_command: None,
     };
-    let result = run_work_order_agent(&input);
-    let output_val = serde_json::to_value(&result).unwrap_or(json!({}));
-    let input_val = json!({ "story_code": input.story_code, "dry_run": input.dry_run, "repo_path": input.repo_path });
-    if let Err(e) = state
-        .db
-        .record_agent_run(
-            &ctx,
-            &NewAgentRun {
-                project_id: Some(project_id),
-                work_order_id: req.work_order_id,
-                runner: &result.runner,
-                mode: "single",
-                status: &result.status,
-                branch_name: Some(&result.branch_name),
-                pr_url: None,
-                input_json: &input_val,
-                output_json: &output_val,
-                duration_ms: result.duration_ms as i32,
-                error_text: if result.stderr_excerpt.is_empty() {
-                    None
-                } else {
-                    Some(&result.stderr_excerpt)
-                },
-            },
-        )
-        .await
-    {
-        tracing::warn!(%project_id, runner = %result.runner, error = %e, "failed to record agent run");
+    let mode = if route.as_str().contains("/automation/") {
+        "automation"
+    } else {
+        "single"
+    };
+    let result = Dispatch {
+        db: Some(&state.db),
+        ctx: &ctx,
+        project: Some(project_id),
+        mode,
     }
+    .run(input, req.work_order_id)
+    .await
+    .map_err(|e| ApiError(StatusCode::FORBIDDEN, e))?;
     Ok(Json(json!({ "run": result })))
 }
 

@@ -8,7 +8,8 @@ use specter_analyzer::{
     run_refactoring_recipe,
 };
 use specter_core::veil::{VeilMode, veil_process};
-use specter_llm::{CodingAgentRequest, run_review_board, run_work_order_agent};
+use specter_llm::{CodingAgentRequest, run_review_board};
+use specter_mcp::dispatch::{Dispatch, project_id};
 use std::path::Path;
 
 #[tracing::instrument(level = "trace", skip_all)]
@@ -179,7 +180,7 @@ pub fn cmd_recipes_run(recipe_id: &str, path: &Path, execute: bool) -> Result<()
 
 #[allow(clippy::too_many_arguments)]
 #[tracing::instrument(level = "trace", skip_all)]
-pub fn cmd_agent_run(
+pub async fn cmd_agent_run(
     runner: &str,
     story_code: &str,
     prompt: &str,
@@ -194,18 +195,47 @@ pub fn cmd_agent_run(
     let verify_cmd = verify
         .map(|s| s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
         .filter(|v| !v.is_empty());
-    let res = run_work_order_agent(&CodingAgentRequest {
-        runner: runner.to_string(),
-        story_code: story_code.to_string(),
-        prompt: prompt.to_string(),
-        repo_path: repo.display().to_string(),
-        dry_run: !execute,
-        use_worktree,
-        verify_cmd,
-        auto_commit,
-        auto_pr,
-        acp_command: acp_command.map(str::to_string),
-    });
+    let project = execute
+        .then(project_id)
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
+    let db = if execute {
+        Some(specter_db::SpecterDb::connect(&std::env::var("DATABASE_URL")?, 2).await?)
+    } else {
+        None
+    };
+    let ctx = specter_core::TenantContext {
+        org_id: specter_core::domain::PERSONAL_ORG_ID,
+        actor_id: "local-cli".into(),
+        actor_role: specter_core::Role::Owner,
+    };
+    let res = Dispatch {
+        db: db.as_ref(),
+        ctx: &ctx,
+        project,
+        mode: "cli",
+    }
+    .run(
+        CodingAgentRequest {
+            runner: runner.to_string(),
+            story_code: story_code.to_string(),
+            prompt: prompt.to_string(),
+            repo_path: repo.display().to_string(),
+            dry_run: !execute,
+            use_worktree,
+            verify_cmd,
+            auto_commit,
+            auto_pr,
+            acp_command: acp_command.map(str::to_string),
+        },
+        None,
+    )
+    .await
+    .map_err(anyhow::Error::msg)?;
     println!("{}", serde_json::to_string_pretty(&res)?);
+    anyhow::ensure!(
+        !execute || (res.status == "succeeded" && res.verification_passed == Some(true)),
+        "execution not verified"
+    );
     Ok(())
 }

@@ -81,16 +81,15 @@ jobs:
           subject-digest: sha256:${{ needs.receive.outputs.digest }}
           create-storage-record: false
       # The attestation exists by now. Withhold its bundle if main moved while signing.
-      - name: Reject a main revision superseded during signing
+      # This cannot be atomic with the upload. The verify job checks main again.
+      - name: Save Sigstore bundle only while main is current
         env:
           GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
         run: |
           current=$(gh api repos/The-40-Thieves/specter/git/ref/heads/main --jq '.object.sha')
           test "$current" = "$GITHUB_SHA"
-      - name: Save Sigstore bundle
-        env:
-          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
-        run: cp -- "$BUNDLE" specter.sigstore.json
+          cp -- "$BUNDLE" specter.sigstore.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signature-${{ github.run_attempt }}

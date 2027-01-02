@@ -86,10 +86,10 @@ class Receiver(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[1] / '.github/workflows/evidence.yml'
         job = workflow.read_text(encoding='utf-8').split('\n  sign:\n')[1].split('\n  verify:\n')[0]
         before, after = job.split('uses: actions/attest@')
-        after = after.split('name: Save Sigstore bundle')[0]
-        for part in (before, after):
+        for part in (before, after.split('cp -- "$BUNDLE"')[0]):
             self.assertIn('git/ref/heads/main', part)
             self.assertIn('test "$current" = "$GITHUB_SHA"', part)
+        self.assertNotIn('- name:', after.split('git/ref/heads/main')[1].split('cp -- "$BUNDLE"')[0])
 
     def test_tampered_receipt_cannot_reach_linear(self):
         from evidence import check_digest

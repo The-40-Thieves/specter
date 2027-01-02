@@ -160,28 +160,36 @@ class Evidence(unittest.TestCase):
         statuses = f'commits/{HEAD}/status?per_page=100'
         required = self.data[checks]['check_runs']
         extra = [dict(required[0], id=1000 + i, name=f'extra {i}') for i in range(100)]
-        total = len(extra) + len(required)
         rows = [{'id': i, 'state': 'success'} for i in range(1, 102)]
-        def pages(last=required, count=total):
-            return [{'total_count': total, 'check_runs': extra},
-                    {'total_count': count, 'check_runs': last}]
+        def pages(first=extra, last=required, totals=None):
+            totals = totals or [len(first) + len(last)] * 2
+            return [{'total_count': total, 'check_runs': part}
+                    for total, part in zip(totals, (first, last), strict=True)]
+        def status_pages(**change):
+            return [{'sha': HEAD, 'state': 'success', 'total_count': 101, 'statuses': rows[:100]},
+                    {'sha': HEAD, 'state': 'success', 'total_count': 101, 'statuses': rows[100:]} | change]
         self.data[checks] = pages()
-        self.data[statuses] = [{'sha': HEAD, 'state': 'success', 'total_count': 101, 'statuses': part}
-                               for part in (rows[:100], rows[100:])]
+        self.data[statuses] = status_pages()
         evidence = gh.collect(2, HEAD, None)
         self.assertEqual(len(evidence['checks']), 9)
         self.assertEqual(len(evidence['status_ids']), 101)
-        # A failure, gap, overlap or changed total on a later page must still fail closed.
-        failed = [dict(required[0], id=5000, name='late', conclusion='failure'), *required[1:]]
-        for bad in [pages(failed), pages(required[1:]), pages([extra[0], *required[1:]]),
-                    pages(count=total + 1), []]:
-            with self.subTest(bad=len(bad)), self.assertRaises(ValueError):
+        # Each case has one fault and keeps every other required check, so the reason is exact.
+        late = dict(required[0], id=5000, name='late', conclusion='failure')
+        failed = dict(required[0], conclusion='failure')
+        for label, bad, reason in [
+                ('failed extra check', pages(last=[*required, late]), 'failed or pending head check'),
+                ('failed required check', pages(last=[failed, *required[1:]]), 'unsuccessful check: Gitleaks'),
+                ('gap', pages(first=extra[1:], totals=[109, 109]), 'incomplete GitHub result'),
+                ('overlap', pages(last=[extra[0], *required]), 'duplicate result ID'),
+                ('changed total', pages(totals=[109, 110]), 'incomplete GitHub result'),
+                ('no pages', [], 'missing result pages')]:
+            with self.subTest(label), self.assertRaisesRegex(ValueError, reason):
                 self.data[checks] = bad
                 gh.collect(2, HEAD, None)
         self.data[checks] = pages()
         for change in [{'sha': BASE}, {'state': 'failure'}]:
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                self.data[statuses][1] = dict(self.data[statuses][0], statuses=rows[100:], **change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'unsuccessful commit status'):
+                self.data[statuses] = status_pages(**change)
                 gh.collect(2, HEAD, None)
 
     def merged_fixture(self):

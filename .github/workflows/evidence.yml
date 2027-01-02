@@ -1,0 +1,123 @@
+name: Specter evidence
+
+on:
+  workflow_run:
+    workflows: [Specter CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: specter-evidence-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  receive:
+    if: >-
+      github.repository_id == '1518030097' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.id == 1518030097 &&
+        github.event.workflow_run.workflow_id == 474292441 &&
+        (github.event.workflow_run.event == 'pull_request' ||
+         (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      digest: ${{ steps.collect.outputs.digest }}
+      mode: ${{ steps.collect.outputs.mode }}
+    steps:
+      # No ref override: workflow_run checks out the default-branch event SHA, not the PR.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Match trusted main to the workflow revision before running code
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Cache dependencies for the pinned historical replay only
+        if: github.event_name == 'workflow_dispatch'
+        run: cargo fetch --locked
+      - name: Reconcile the event against current GitHub evidence
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/evidence.py prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: receipt-${{ github.run_attempt }}
+          path: specter-evidence.json
+          if-no-files-found: error
+
+  sign:
+    needs: receive
+    if: needs.receive.outputs.mode == 'live' || needs.receive.outputs.mode == 'historical'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      attestations: write
+      contents: read
+    outputs:
+      url: ${{ steps.sign.outputs.attestation-url }}
+    steps:
+      # No checkout or repository code in the signing job. Recheck after runner queueing.
+      - name: Reject a superseded main revision before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api repos/The-40-Thieves/specter/git/ref/heads/main --jq '.object.sha')
+          test "$current" = "$GITHUB_SHA"
+      - id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: specter-evidence.json
+          subject-digest: sha256:${{ needs.receive.outputs.digest }}
+          create-storage-record: false
+      - name: Save Sigstore bundle
+        env:
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: cp -- "$BUNDLE" specter.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signature-${{ github.run_attempt }}
+          path: specter.sigstore.json
+          if-no-files-found: error
+
+  verify:
+    needs: [receive, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Reject a changed main before loading the verifier
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: receipt-${{ github.run_attempt }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: signature-${{ github.run_attempt }}
+      - name: Check signature and re-read GitHub before any Linear comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DIGEST: ${{ needs.receive.outputs.digest }}
+          ATTESTATION_URL: ${{ needs.sign.outputs.url }}
+          SYNC_LINEAR: ${{ vars.SPECTER_SYNC_LINEAR }}
+          LINEAR_API_KEY: ${{ vars.SPECTER_SYNC_LINEAR == 'true' && secrets.SPECTER_LINEAR_API_KEY || '' }}
+        run: python3 -B scripts/evidence.py verify

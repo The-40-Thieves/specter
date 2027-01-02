@@ -36,7 +36,10 @@ class Evidence(unittest.TestCase):
         self.assertIn('github.com', argv)
         path = argv[-1].removeprefix('repos/The-40-Thieves/specter/')
         self.calls.append(path)
-        return subprocess.CompletedProcess(argv, 0, json.dumps(self.data[path]).encode(), b'')
+        data = self.data[path]
+        if '--slurp' in argv and isinstance(data, dict):
+            data = [data]  # gh wraps every page in one list, even a single page.
+        return subprocess.CompletedProcess(argv, 0, json.dumps(data).encode(), b'')
 
     def add_checks(self, sha=HEAD, run_id=123):
         names = ['Gitleaks', 'Docker build (server)', 'Docker build (web)', 'Web & MCP Apps',
@@ -150,6 +153,44 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             gh.collect(2, HEAD, None)
 
+
+    def test_reads_every_result_page(self):
+        self.open_fixture()
+        checks = f'commits/{HEAD}/check-runs?filter=all&per_page=100'
+        statuses = f'commits/{HEAD}/status?per_page=100'
+        required = self.data[checks]['check_runs']
+        extra = [dict(required[0], id=1000 + i, name=f'extra {i}') for i in range(100)]
+        rows = [{'id': i, 'state': 'success'} for i in range(1, 102)]
+        def pages(first=extra, last=required, totals=None):
+            totals = totals or [len(first) + len(last)] * 2
+            return [{'total_count': total, 'check_runs': part}
+                    for total, part in zip(totals, (first, last), strict=True)]
+        def status_pages(**change):
+            return [{'sha': HEAD, 'state': 'success', 'total_count': 101, 'statuses': rows[:100]},
+                    {'sha': HEAD, 'state': 'success', 'total_count': 101, 'statuses': rows[100:]} | change]
+        self.data[checks] = pages()
+        self.data[statuses] = status_pages()
+        evidence = gh.collect(2, HEAD, None)
+        self.assertEqual(len(evidence['checks']), 9)
+        self.assertEqual(len(evidence['status_ids']), 101)
+        # Each case has one fault and keeps every other required check, so the reason is exact.
+        late = dict(required[0], id=5000, name='late', conclusion='failure')
+        failed = dict(required[0], conclusion='failure')
+        for label, bad, reason in [
+                ('failed extra check', pages(last=[*required, late]), 'failed or pending head check'),
+                ('failed required check', pages(last=[failed, *required[1:]]), 'unsuccessful check: Gitleaks'),
+                ('gap', pages(first=extra[1:], totals=[109, 109]), 'incomplete GitHub result'),
+                ('overlap', pages(last=[extra[0], *required]), 'duplicate result ID'),
+                ('changed total', pages(totals=[109, 110]), 'incomplete GitHub result'),
+                ('no pages', [], 'missing result pages')]:
+            with self.subTest(label), self.assertRaisesRegex(ValueError, reason):
+                self.data[checks] = bad
+                gh.collect(2, HEAD, None)
+        self.data[checks] = pages()
+        for change in [{'sha': BASE}, {'state': 'failure'}]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'unsuccessful commit status'):
+                self.data[statuses] = status_pages(**change)
+                gh.collect(2, HEAD, None)
 
     def merged_fixture(self):
         self.open_fixture()

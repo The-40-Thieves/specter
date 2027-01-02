@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+from pathlib import Path
 from unittest.mock import patch
 
 
@@ -80,6 +81,30 @@ class Receiver(unittest.TestCase):
             get.return_value['object']['sha'] = evidence.MERGE
             with self.assertRaisesRegex(ValueError, 'main'):
                 evidence.collect_report('historical', evidence.MERGE, None, {})
+
+    def test_signing_job_rechecks_main_before_saving_the_bundle(self):
+        workflow = Path(__file__).resolve().parents[1] / '.github/workflows/evidence.yml'
+        job = workflow.read_text(encoding='utf-8').split('\n  sign:\n')[1].split('\n  verify:\n')[0]
+        lines = [line.strip() for line in job.split('\n    steps:\n')[1].splitlines()
+                 if line.strip() and not line.strip().startswith('#')]
+        steps = []
+        for line in lines:
+            if line.startswith('- '):
+                steps.append([])
+            steps[-1].append(line)
+        # Whole steps, so a comment, `|| true`, continue-on-error or custom shell fails here.
+        # GitHub runs each script with bash -e: a failed test stops the copy that follows it.
+        recheck = ['run: |',
+                   "current=$(gh api repos/The-40-Thieves/specter/git/ref/heads/main --jq '.object.sha')",
+                   'test "$current" = "$GITHUB_SHA"']
+        token = 'GH_TOKEN: ${{ github.token }}'
+        self.assertEqual(len(steps), 4)
+        self.assertEqual(steps[0][1:], ['env:', token, *recheck])
+        self.assertTrue(steps[1][1].startswith('uses: actions/attest@'))
+        self.assertEqual(steps[2][1:], ['env:', token, 'BUNDLE: ${{ steps.sign.outputs.bundle-path }}',
+                                        *recheck, 'cp -- "$BUNDLE" specter.sigstore.json'])
+        self.assertTrue(steps[3][0].startswith('- uses: actions/upload-artifact@'))
+        self.assertNotIn('defaults:', job)
 
     def test_tampered_receipt_cannot_reach_linear(self):
         from evidence import check_digest
